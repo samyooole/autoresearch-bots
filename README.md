@@ -343,18 +343,19 @@ closed-loop policy or a sequence of pushes.
 Closed-loop push student:
 
 - The teacher logs every `move` with the block, target and tool state.
-- The collector ran eight varied episodes. Four succeeded, giving 44 decisions.
-- The MLP learned the next `(y, z)` push target. Its test RMSE was 2.8 cm.
-- It failed all four held-out episodes, with target distances from 3.5 cm to
-  6.5 cm.
+- The collector ran eight varied episodes. Four succeeded, giving 44 decisions,
+  of which four were push decisions.
+- The student scripts the lift, approach and retreat, and learns only the push
+  target `y` from the block, target and tool.
+- It passes 4/4 held-out episodes, with target distances from 0.4 cm to 0.8 cm.
 
-The failure has two causes. The teacher succeeds about half the time across the
-varied push episodes, so the dataset is small. The student also has to learn the
-lift, approach, push and retreat sequence from those few rows.
+The guard matters. With four push rows the MLP extrapolates when the block
+overshoots. A fallback keeps the predicted target inside a 2 cm window around
+the block and the target. The learned model makes the main push; the guard
+handles the rare out-of-range prediction.
 
-Next: collect more successful teacher episodes and script the approach and
-retreat, so the MLP only learns the push target. That is a smaller, better
-posed learning problem.
+The useful decomposition is to script the skills and learn the decision. The
+student does not need to learn the lift, approach or retreat from four rows.
 
 ## Constraints
 
@@ -377,7 +378,7 @@ autoresearch-bots/
   README.md
   .env.example                   DeepSeek key and endpoint names
   profiles/                      Simulation-only SO-101 profile
-  scripts/                       Runners, probe, compare, collect, evaluate, viewer, push
+  scripts/                       Runners, probes, comparisons, datasets, evaluation, viewer
   examples/                      Teacher programs and the student program
   src/rua_teacher.py             Import shim for model-written programs
   src/autoresearch_bots/
@@ -386,7 +387,7 @@ autoresearch-bots/
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
     perception/                  Red-ball detection and plane projection
     scorer/                      Frozen metrics: pendulum contact and push distance
-    student/                     Dataset features and MLP training
+    student/                     Pendulum and push features, training and policies
     teacher/api.py               Small synchronous API for a program
     teacher/baseline.py          One-shot pose teacher
     teacher/timed_sequence.py    Constant-velocity timed teacher

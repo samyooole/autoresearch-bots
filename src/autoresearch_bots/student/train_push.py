@@ -21,6 +21,19 @@ def _load_rows(path: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+def _is_push(row: dict[str, object]) -> bool:
+    scene = row["observation"]["scene"]
+    block = [float(value) for value in scene["block_position_m"]]
+    target = [float(value) for value in scene["target_m"]]
+    action = [float(value) for value in row["action"]["position"]]
+    push_z = block[2] + 0.01
+    return (
+        abs(action[2] - push_z) < 0.02
+        and (action[1] - block[1]) * (target[1] - block[1]) > 0.0
+        and abs(action[1] - block[1]) > 0.02
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -35,18 +48,14 @@ def main() -> None:
     )
     arguments = parser.parse_args()
 
-    rows = _load_rows(arguments.dataset)
-    if len(rows) < 8:
-        raise SystemExit(f"need at least 8 decisions, found {len(rows)}")
+    rows = [row for row in _load_rows(arguments.dataset) if _is_push(row)]
+    if len(rows) < 4:
+        raise SystemExit(f"need at least 4 push decisions, found {len(rows)}")
     features = np.array(
         [push_features(row["observation"]["scene"]) for row in rows], dtype=float
     )
     labels = np.array(
-        [
-            [float(row["action"]["position"][1]), float(row["action"]["position"][2])]
-            for row in rows
-        ],
-        dtype=float,
+        [[float(row["action"]["position"][1])] for row in rows], dtype=float
     )
     groups = np.array([row["episode"] for row in rows])
     splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=0)
@@ -56,7 +65,7 @@ def main() -> None:
     scaler = StandardScaler().fit(train_x)
     label_scaler = StandardScaler().fit(train_y)
     model = MLPRegressor(
-        hidden_layer_sizes=(32, 32),
+        hidden_layer_sizes=(16, 16),
         max_iter=5000,
         random_state=0,
         early_stopping=False,
@@ -64,7 +73,7 @@ def main() -> None:
     )
     model.fit(scaler.transform(train_x), label_scaler.transform(train_y))
     predicted = label_scaler.inverse_transform(
-        model.predict(scaler.transform(test_x))
+        model.predict(scaler.transform(test_x)).reshape(-1, 1)
     )
     mse = float(mean_squared_error(test_y, predicted))
     per_axis = np.sqrt(((test_y - predicted) ** 2).mean(axis=0))
@@ -85,7 +94,7 @@ def main() -> None:
         "test_rows": len(test_x),
         "test_rmse_m": mse**0.5,
         "per_axis_rmse_m": per_axis.tolist(),
-        "label_names": ["target_y", "target_z"],
+        "label_names": ["push_y"],
         "feature_names": list(FEATURE_NAMES),
     }
     (arguments.output.parent / "push_metadata.json").write_text(
