@@ -36,6 +36,14 @@ def _read_record(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def _program_log(attempt_directory: Path) -> str:
+    for name in ("program.log", "run.log"):
+        path = attempt_directory / name
+        if path.is_file():
+            return path.read_text()[-4000:]
+    return ""
+
+
 def _score(item: dict[str, Any]) -> tuple[int, float]:
     result = item["result"]
     contact = result.get("min_contact_distance_m")
@@ -185,6 +193,7 @@ def main() -> None:
                 "result": result,
                 "release_angle": release_angle,
                 "release_delay": release_delay,
+                "program_log": _program_log(attempt_directory),
             }
         )
         print(
@@ -204,6 +213,8 @@ def main() -> None:
             f"contact={result.get('min_contact_distance_m')}"
         )
     if best is not None:
+        (root / "best_program.py").write_text(best["program"] + "\n")
+        (root / "best_result.json").write_text(json.dumps(best["result"], indent=2))
         print(f"best attempt: {best['attempt']}")
 
 

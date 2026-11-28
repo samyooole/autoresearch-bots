@@ -109,6 +109,14 @@ On one fixed episode with release angle -0.58 and release delay 2.8 s:
 - The DeepSeek program succeeded with a 0.25 mm contact. It read the window,
   computed a target on the swing, previewed it, and moved there.
 
+On the positive episode with release angle +0.5 and delay 2.4 s, the
+hand-written teacher fails. The LLM found a working program on attempts 1 and 2
+of a three-attempt run. Attempt 0 failed at 57 mm. Attempt 1 passed at -5.8 mm
+and attempt 2 at -8.5 mm. The successful program searches candidate window
+points, approach directions and jaw yaw until a move completes. It is saved at
+`examples/llm_positive_baseline.py`. This is the first case where the LLM beats
+the hand-written rule on the same episode.
+
 The teacher API is `src/autoresearch_bots/teacher/api.py`, and the import a
 program uses is `from rua_teacher import Robot`. The prompt is
 `teacher/prompt.py`. The subprocess runner is `teacher/sandbox.py`.
@@ -179,6 +187,13 @@ plant, then prints a reachability grid for previews. No motion occurs.
 
 The LLM is a teacher and a program search engine. It is never a real-time
 controller.
+
+The loop in `teacher/llm_loop.py` is a small search. For each attempt it asks the
+model, runs one episode, scores it, and adds the program, the score and the
+program log to the next prompt. It saves the best program as
+`best_program.py`. It is not a population search and it does not retry a whole
+episode set. The comparisons use one attempt per episode unless you pass
+`--attempts N` for one episode.
 
 ## Why the student exists
 

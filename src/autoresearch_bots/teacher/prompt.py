@@ -85,8 +85,15 @@ def user_prompt(attempt: int, history: list[dict[str, Any]]) -> str:
         lines.append("  ```python")
         lines.extend(f"  {line}" for line in item["program"].splitlines())
         lines.append("  ```")
+        log = item.get("program_log")
+        if log:
+            lines.append("  program log:")
+            lines.append("  ```")
+            lines.extend(f"  {line}" for line in log.splitlines()[-40:])
+            lines.append("  ```")
     lines.append(
         "Improve the target and the timing. Read the window from the ball state. "
-        "Return one complete program."
+        "If a move failed, read the log and try another point in the band, another "
+        "approach, or a pre-position move. Return one complete program."
     )
     return "\n".join(lines)
