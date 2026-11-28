@@ -21,7 +21,7 @@ from ..config import (
     deepseek_model_id,
     load_environment,
 )
-from .prompt import SYSTEM_PROMPT, user_prompt
+from .prompt import PUSH_SYSTEM_PROMPT, SYSTEM_PROMPT, user_prompt
 
 
 def _extract_program(text: str) -> str:
@@ -46,9 +46,13 @@ def _program_log(attempt_directory: Path) -> str:
 
 def _score(item: dict[str, Any]) -> tuple[int, float]:
     result = item["result"]
+    success = 1 if result.get("success") else 0
+    distance = result.get("target_distance_m")
+    if distance is not None:
+        return (success, -float(distance))
     contact = result.get("min_contact_distance_m")
     return (
-        1 if result.get("success") else 0,
+        success,
         -(abs(contact) if contact is not None else 1e9),
     )
 
@@ -57,26 +61,38 @@ def _run_program(
     attempt_directory: Path,
     timeout_s: float,
     *,
-    release_angle: float,
-    release_delay: float,
+    task: str,
+    release_angle: float | None,
+    release_delay: float | None,
 ) -> dict[str, Any]:
     program = attempt_directory / "program.py"
-    command = [
-        str(REPOSITORY_ROOT / "scripts" / "run_program.sh"),
-        "--program",
-        str(program),
-        "--episode-directory",
-        str(attempt_directory),
-    ]
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "LAUNCH": "pendulum",
-            "DURATION_SECONDS": "12",
-            "RELEASE_DELAY": f"{release_delay}",
-            "RELEASE_ANGLE": f"{release_angle}",
-        }
-    )
+    if task == "push":
+        command = [
+            str(REPOSITORY_ROOT / "scripts" / "run_push_program.sh"),
+            "--program",
+            str(program),
+            "--episode-directory",
+            str(attempt_directory),
+        ]
+        environment = os.environ.copy()
+        environment.update({"DURATION_SECONDS": "12"})
+    else:
+        command = [
+            str(REPOSITORY_ROOT / "scripts" / "run_program.sh"),
+            "--program",
+            str(program),
+            "--episode-directory",
+            str(attempt_directory),
+        ]
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "LAUNCH": "pendulum",
+                "DURATION_SECONDS": "12",
+                "RELEASE_DELAY": f"{release_delay}",
+                "RELEASE_ANGLE": f"{release_angle}",
+            }
+        )
     try:
         completed = subprocess.run(
             command,
@@ -98,14 +114,14 @@ def _run_program(
     return record or {
         "success": False,
         "min_contact_distance_m": None,
-        "tool_at_intercept": None,
-        "time_of_min_contact_s": None,
+        "target_distance_m": None,
         "reason": "no episode record",
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task", choices=("pendulum", "push"), default="pendulum")
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--model", default=None)
     parser.add_argument("--run-timeout", type=float, default=120.0)
@@ -120,6 +136,7 @@ def main() -> None:
     load_environment()
     model = arguments.model or deepseek_model_id()
     client = OpenAI(api_key=deepseek_api_key(), base_url=deepseek_base_url())
+    system_prompt = SYSTEM_PROMPT if arguments.task == "pendulum" else PUSH_SYSTEM_PROMPT
 
     run_id = time.strftime("%Y%m%d-%H%M%S")
     root = (
@@ -130,25 +147,30 @@ def main() -> None:
     root.mkdir(parents=True, exist_ok=True)
     history: list[dict[str, Any]] = []
     best: dict[str, Any] | None = None
-
-    print(f"model: {model}")
-    print(f"artifacts: {root}")
     rng = random.Random(arguments.seed)
 
+    print(f"model: {model}")
+    print(f"task: {arguments.task}")
+    print(f"artifacts: {root}")
+
     for attempt in range(arguments.attempts):
-        release_angle = (
-            arguments.release_angle
-            if arguments.release_angle is not None
-            else rng.choice([-1.0, 1.0]) * rng.uniform(0.45, 0.6)
-        )
-        release_delay = (
-            arguments.release_delay
-            if arguments.release_delay is not None
-            else rng.uniform(1.8, 3.0)
-        )
+        if arguments.task == "pendulum":
+            release_angle = (
+                arguments.release_angle
+                if arguments.release_angle is not None
+                else rng.choice([-1.0, 1.0]) * rng.uniform(0.45, 0.6)
+            )
+            release_delay = (
+                arguments.release_delay
+                if arguments.release_delay is not None
+                else rng.uniform(1.8, 3.0)
+            )
+        else:
+            release_angle = None
+            release_delay = None
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt(attempt, history)},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt(attempt, history, arguments.task)},
         ]
         text = ""
         program = ""
@@ -176,13 +198,17 @@ def main() -> None:
         (attempt_directory / "model.txt").write_text(text)
         (attempt_directory / "program.py").write_text(program + "\n")
 
-        print(
-            f"attempt {attempt}: angle={release_angle:0.3f} "
-            f"delay={release_delay:0.3f} running {attempt_directory.name}"
-        )
+        if arguments.task == "pendulum":
+            print(
+                f"attempt {attempt}: angle={release_angle:0.3f} "
+                f"delay={release_delay:0.3f} running {attempt_directory.name}"
+            )
+        else:
+            print(f"attempt {attempt}: task=push running {attempt_directory.name}")
         result = _run_program(
             attempt_directory,
             arguments.run_timeout,
+            task=arguments.task,
             release_angle=release_angle,
             release_delay=release_delay,
         )
@@ -196,11 +222,19 @@ def main() -> None:
                 "program_log": _program_log(attempt_directory),
             }
         )
-        print(
-            f"attempt {attempt}: success={result.get('success')} "
-            f"contact={result.get('min_contact_distance_m')} "
-            f"ball_in_window={result.get('ball_in_window')}"
-        )
+        if arguments.task == "push":
+            print(
+                f"attempt {attempt}: success={result.get('success')} "
+                f"target_distance={result.get('target_distance_m')}",
+                flush=True,
+            )
+        else:
+            print(
+                f"attempt {attempt}: success={result.get('success')} "
+                f"contact={result.get('min_contact_distance_m')} "
+                f"ball_in_window={result.get('ball_in_window')}",
+                flush=True,
+            )
         if best is None or _score(history[-1]) > _score(best):
             best = history[-1]
 
@@ -210,7 +244,7 @@ def main() -> None:
         result = item["result"]
         print(
             f"  attempt {item['attempt']}: success={result.get('success')} "
-            f"contact={result.get('min_contact_distance_m')}"
+            f"distance={result.get('target_distance_m', result.get('min_contact_distance_m'))}"
         )
     if best is not None:
         (root / "best_program.py").write_text(best["program"] + "\n")

@@ -328,8 +328,17 @@ slowly through it, and retreats. That is three poses, not one.
 ```
 
 The hand-written teacher succeeds. The block finishes at `y = 0.0723`, 1.3 cm
-from the target. The teacher uses the plant's ground-truth block state. The
-student pipeline for the push task is the next step.
+from the target. The teacher uses the plant's ground-truth block state.
+
+The LLM teacher also succeeds, and does better. On the push task it failed the
+first attempt at 17.4 cm. The second attempt read the block error after each
+push, pushed back when it overshot, and stopped at 0.97 cm. That program is
+saved at `examples/llm_push_baseline.py`.
+
+The push task is the first case where the LLM teacher beats the hand-written
+baseline on a multi-step task. It also shows the next student problem: the
+teacher is a feedback loop, not one fixed sequence, so the push student needs a
+closed-loop policy or a sequence of pushes.
 
 ## Constraints
 

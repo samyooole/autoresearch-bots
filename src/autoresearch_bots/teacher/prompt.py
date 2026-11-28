@@ -66,7 +66,56 @@ The program must finish in under 30 seconds.
 """
 
 
-def user_prompt(attempt: int, history: list[dict[str, Any]]) -> str:
+PUSH_SYSTEM_PROMPT = """\
+You write one Python program per episode for a robot arm. The task is to push a
+4 cm block to a target on a table.
+
+The plant publishes the block, the target and the tool in robot.scene():
+  block_position_m, target_m, tool_position_m, time_s, block_velocity_m_s
+Use that state to plan. The block is at z = 0.02 and the target is 6 cm away in
++y. The success tolerance is 1.5 cm.
+
+A hand-written program that works:
+1. Approach behind the block at y = block_y - 0.06, z = block_z + 0.01.
+2. Push slowly to y = target_y - 0.01 at speed 0.3 rad/s.
+3. Retreat upward.
+
+A single fast push overshoots. The tool frame is the midpoint between the
+fingers. A move can return ok false when the block resists; the block can still
+move, so read the result and continue.
+
+API
+from rua_teacher import Robot
+
+with Robot() as robot:
+    scene = robot.scene()
+    state = robot.state()
+    reach = robot.preview([0.2, -0.06, 0.03], approach=None)
+    result = robot.move([0.2, -0.06, 0.03], at_seconds=0.0, speed=1.0)
+
+robot.scene() returns a dict:
+  block_position_m, target_m, tool_position_m, time_s, block_velocity_m_s,
+  start_block_m
+robot.state() returns a dict:
+  mode, joints, gripper_opening, tool
+robot.preview(position, approach=None, jaw_yaw=0.0) returns a dict:
+  ok, within_tolerance, reason, position, quaternion, joints
+robot.move(position, at_seconds=0.0, speed=1.0, approach=None, jaw_yaw=0.0)
+returns a dict:
+  ok, phase
+
+Rules
+Return exactly one Python program in a python code block.
+Use only the API, the standard library and NumPy.
+Do not open network connections, start processes, or write files.
+Print useful diagnostics to stdout.
+The program must finish in under 30 seconds.
+"""
+
+
+def user_prompt(
+    attempt: int, history: list[dict[str, Any]], task: str = "pendulum"
+) -> str:
     lines = [f"Attempt {attempt}. Write the next program."]
     if not history:
         lines.append("There are no previous attempts.")
@@ -74,13 +123,20 @@ def user_prompt(attempt: int, history: list[dict[str, Any]]) -> str:
     lines.append("Previous attempts:")
     for item in history:
         result = item["result"]
-        lines.append(
-            f"- attempt {item['attempt']}: release_angle="
-            f"{item.get('release_angle')}, release_delay="
-            f"{item.get('release_delay')}, success={result.get('success')}, "
-            f"min_contact_distance_m={result.get('min_contact_distance_m')}, "
-            f"ball_in_window={result.get('ball_in_window')}"
-        )
+        if task == "push":
+            lines.append(
+                f"- attempt {item['attempt']}: success={result.get('success')}, "
+                f"target_distance_m={result.get('target_distance_m')}, "
+                f"final_block_m={result.get('final_block_m')}"
+            )
+        else:
+            lines.append(
+                f"- attempt {item['attempt']}: release_angle="
+                f"{item.get('release_angle')}, release_delay="
+                f"{item.get('release_delay')}, success={result.get('success')}, "
+                f"min_contact_distance_m={result.get('min_contact_distance_m')}, "
+                f"ball_in_window={result.get('ball_in_window')}"
+            )
         lines.append("  program:")
         lines.append("  ```python")
         lines.extend(f"  {line}" for line in item["program"].splitlines())
@@ -91,9 +147,15 @@ def user_prompt(attempt: int, history: list[dict[str, Any]]) -> str:
             lines.append("  ```")
             lines.extend(f"  {line}" for line in log.splitlines()[-40:])
             lines.append("  ```")
-    lines.append(
-        "Improve the target and the timing. Read the window from the ball state. "
-        "If a move failed, read the log and try another point in the band, another "
-        "approach, or a pre-position move. Return one complete program."
-    )
+    if task == "push":
+        lines.append(
+            "Read the block and target from robot.scene(). Adjust the approach, "
+            "the push distance and the speed. Return one complete program."
+        )
+    else:
+        lines.append(
+            "Improve the target and the timing. Read the window from the ball state. "
+            "If a move failed, read the log and try another point in the band, another "
+            "approach, or a pre-position move. Return one complete program."
+        )
     return "\n".join(lines)
