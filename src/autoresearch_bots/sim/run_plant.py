@@ -19,10 +19,10 @@ from ..config import (
     BALL_START_M,
     BALL_STATE_FILE,
     BALL_VELOCITY_M_S,
+    CONTACT_TOLERANCE_M,
     ENVIRONMENT_XML,
     EPISODE_FILE,
     EPISODE_SECONDS,
-    SUCCESS_DISTANCE_M,
 )
 from ..scorer.episode import EpisodeSpec, InterceptionScorer
 from ._rua_fixture.arm_config import load_station_arms
@@ -83,7 +83,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--ball-start", default=",".join(map(str, BALL_START_M)))
     parser.add_argument("--ball-velocity", default=",".join(map(str, BALL_VELOCITY_M_S)))
-    parser.add_argument("--success-distance", type=float, default=SUCCESS_DISTANCE_M)
+    parser.add_argument("--contact-tolerance", type=float, default=CONTACT_TOLERANCE_M)
     parser.add_argument("--viewer", action="store_true")
     arguments = parser.parse_args()
 
@@ -101,7 +101,24 @@ def main() -> None:
     _place_ball(model, data, ball_start, ball_velocity)
 
     ball_qpos, ball_qvel = _ball_addresses(model)
+    ball_geom = int(model.geom("ball_geom").id)
     arm, config = next(iter(configs.items()))
+    mesh_ids = {model.mesh(index).name: index for index in range(model.nmesh)}
+    # attach_body prefixes the arm's mesh names, so look them up by the scene name.
+    finger_meshes = {
+        mesh_ids[name]
+        for name in (
+            scene_name(arm, "fixed_finger"),
+            scene_name(arm, "moving_finger"),
+            scene_name(arm, "moving_carrier"),
+        )
+        if name in mesh_ids
+    }
+    finger_geoms = [
+        geom
+        for geom in range(model.ngeom)
+        if int(model.geom_dataid[geom]) in finger_meshes
+    ]
     tool_body = int(model.body(scene_name(arm, config.tool_link)).id)
 
     spec = EpisodeSpec(
@@ -109,7 +126,8 @@ def main() -> None:
         duration_s=arguments.duration_seconds,
         ball_start_m=ball_start,
         ball_velocity_m_s=ball_velocity,
-        success_distance_m=arguments.success_distance,
+        ball_radius_m=BALL_RADIUS_M,
+        contact_tolerance_m=arguments.contact_tolerance,
     )
     scorer = InterceptionScorer(spec=spec)
     state_path = arguments.episode_directory / BALL_STATE_FILE
@@ -162,7 +180,16 @@ def main() -> None:
         tool_position = _vector(data.xpos[tool_body])
         ball_position = _vector(data.qpos[ball_qpos : ball_qpos + 3])
         ball_velocity_now = _vector(data.qvel[ball_qvel : ball_qvel + 3])
-        scorer.update(float(data.time), tool_position, ball_position)
+        contact_distance = min(
+            (
+                float(mujoco.mj_geomDistance(model, data, ball_geom, finger, 0.1, None))
+                for finger in finger_geoms
+            ),
+            default=None,
+        )
+        scorer.update(
+            float(data.time), tool_position, ball_position, contact_distance
+        )
         _write_json(
             state_path,
             {

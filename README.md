@@ -39,26 +39,39 @@ The pieces are:
 | MuJoCo plant | This repo | Physics, cameras, ball, contact |
 | Teacher | This repo | LLM-written Python that acts through the RUA SDK |
 | Scorer | This repo, frozen | One number per episode, no LLM access |
-| Student | This repo, exported | ONNX policy that runs at 50 Hz in RUA |
+| Student | This repo | Camera policy that runs as a station client; ONNX is a later option |
 
 ## Current skeleton
 
 The walking skeleton runs end to end. The RUA station starts with a local
 SO-101 profile, the MuJoCo plant supplies the arm, the ball and the cameras,
-the teacher sends one pose target, and the scorer writes one episode record.
-A stationary ball at `(0.2, 0, 0.03)` is met within the 3 cm success distance.
+the teacher sends a target, and the scorer writes one episode record.
 
-Setup and run:
+Two teachers exist:
+
+- `baseline` sends one pose target and waits. It succeeds on a stationary ball.
+- `timed` predicts the intercept, builds a timed action sequence, and submits
+  it. It succeeds on a ball moving at 0.05 m/s along the intercept line.
+
+The scorer uses the true distance between the ball and the gripper fingers, not
+the tool frame. Success means contact within 5 mm. The tool frame is the midpoint
+between the fingers, so a tool-frame distance understates a real touch.
+
+Setup and run a stationary ball:
 
 ```sh
 uv sync
 ./scripts/run_episode.sh
 ```
 
-Useful environment variables:
+Run the timed sequence against a moving ball:
 
 ```sh
-BALL_START=0.2,0,0.03 BALL_VELOCITY=0,0,0 TEACHER_SPEED=0.15 ./scripts/run_episode.sh
+BALL_START=0.2,-0.1,0.03 \
+BALL_VELOCITY=0,0.05,0 \
+TEACHER=timed \
+INTERCEPT_Y=0.0 \
+./scripts/run_episode.sh
 ```
 
 The script reads the RUA checkout from `RUA_ROOT`, which defaults to `../rua`.
@@ -68,31 +81,32 @@ macOS limit.
 
 Known limits of this skeleton:
 
+- The launch is a fixed initial velocity on a low-friction floor. A visible
+  launcher or ramp is not modeled yet.
 - The teacher reads ground-truth ball state from `ball_state.json`. Camera
   perception is not connected yet.
-- The ball is on the floor and does not move. A rolling ball is the next step.
 - The local profile turns off the self-collision guard. RUA reports the folded
   rest pose as a shoulder-to-gripper collision. Turn the guard back on before
   any hardware work.
-- The teacher sends one pose target and waits. It does not update the target
-  while the arm moves.
+- The timed teacher fixes the intercept before it submits. It does not correct
+  during the sequence.
 
 To find a reachable target, run `./scripts/probe.sh`. It starts the station and
 plant, then prints a reachability grid for previews. No motion occurs.
 
 ## Next steps
 
-1. Close the loop for a rolling ball. A single target is stale by the time the
-   arm arrives. A slow rolling ball already misses by about 5 cm. Use a timed
-   action sequence with waypoints, or a short feedback loop that updates the
-   intercept.
-2. Replace the ground-truth ball state with camera perception. The plant
-   already serves an overview frame and a wrist frame.
-3. Add the sandboxed LLM teacher. Keep the same station path and the same
+1. Add a visible, repeatable launcher or ramp. The current launch is a fixed
+   initial velocity.
+2. Add the sandboxed LLM teacher. Keep the same station path and the same
    scorer.
+3. Replace the ground-truth ball state with camera perception. The plant
+   already serves an overview frame and a wrist frame.
 4. Add the negative control. A fixed pick-and-place shows whether code alone is
    enough.
-5. Turn the self-collision guard back on and validate the pose before any
+5. Add the student. Its observation is the camera and the joint state, not the
+   ball's ground truth.
+6. Turn the self-collision guard back on and validate the pose before any
    hardware work.
 
 ## The loop
@@ -104,7 +118,8 @@ plant, then prints a reachability grid for previews. No motion occurs.
 4. The loop keeps the best programs and the traces.
 5. The best programs generate rollouts with randomized conditions.
 6. A student policy trains on the rollouts.
-7. The student exports to ONNX and runs through RUA's policy adapter.
+7. The student runs as a station client and outputs a target. ONNX is a later
+   option.
 8. The student is scored on the same task.
 
 The LLM is a teacher and a program search engine. It is never a real-time
@@ -116,14 +131,21 @@ A program that runs in Python is not automatically deployable at 50 Hz. The
 student earns its place only if it is faster, more robust or easier to deploy
 than the teacher program.
 
-Milestone 1 uses RUA's existing ONNX contract. The model takes `goal` (1x21:
-current tool pose and target pose) and `history` (1x150: ten frames of joint
-position, velocity and previous action). It returns `action` (1x5) and runs at
-50 Hz. See `server-core/src/so101/policy.rs`.
+The student must see only what the deployed system has: camera frames, joint
+state and the tool pose. It must not see the ball's ground-truth position. The
+teacher uses ground truth as a training scaffold. That is a privileged teacher,
+not a privileged student.
 
-That contract sees poses and joints, not pixels. So milestone 1 distills the
-reach primitive and keeps perception in code. Extending the observation is a
-separate decision with its own adapter and metadata checks.
+The first student runs in this repository as a station client. It reads camera
+snapshots and the station state, and it outputs a target pose or a short action
+sequence. RUA's controller executes the target, so the safe motion path stays the
+same.
+
+RUA's ONNX adapter is a later option. It takes `goal` (1x21: current tool pose
+and target pose) and `history` (1x150: ten frames of joint position, velocity and
+previous action), returns `action` (1x5), and runs at 50 Hz. It sees poses and
+joints, not pixels. Moving a camera policy into that adapter is a separate
+change. Do not add a ground-truth ball vector to the adapter.
 
 ## First task: rolling-ball interception
 
@@ -146,36 +168,35 @@ Scene:
 
 Teacher program:
 
-1. Read the latest camera frame and joint state.
-2. Detect the ball and estimate its velocity.
-3. Predict the intercept point.
-4. Send pose targets through the station.
-5. Close the gripper at contact.
+1. Read the ball state and the joint state.
+2. Predict the intercept point and the arrival time.
+3. Build a timed action sequence.
+4. Submit the sequence through the station.
 
-Student input and output for milestone 1:
+Student input and output:
 
-- Input: current tool pose, target pose and joint history.
-- Output: five joint actions at 50 Hz.
-- Perception stays in the teacher. The student learns the reach and the timing.
+- Input: camera frames, joint state and the tool pose.
+- Output: a target pose or a short action sequence.
+- The student does not read the ball's ground truth.
 
 Scorer:
 
-- Success when the tool center is within 2 cm of the ball center.
-- Record time to contact, peak speed, trip events and joint-limit events.
+- Success when the ball is within 5 mm of the gripper fingers.
+- Record the closest contact, the time of contact and the tool position.
 - Fail on a protective stop or a lost ball.
 
 ## Constraints
 
-1. Keep the ONNX contract fixed for milestone 1. A new observation contract is
-   a separate milestone.
+1. Do not give the student the ball's ground truth. Its observation must be
+   available at deployment.
 2. Freeze the scorer before the first teacher run. The teacher loop must not
    read or edit it.
 3. Use a bounded task family for training. The LLM can propose variants, but the
    student trains on a fixed distribution.
 4. Require a closed-loop teacher. An open-loop plan turns the student into a
    tape recorder.
-5. Measure the teacher in Python at 50 Hz before training. If the program holds
-   the rate and succeeds, report that the policy was not needed.
+5. Measure the teacher in Python before training. If the program is fast enough
+   and succeeds, report that the policy was not needed.
 
 ## Repository layout
 
@@ -183,13 +204,16 @@ Scorer:
 autoresearch-bots/
   pyproject.toml
   README.md
-  scene/        MuJoCo model, ball, table, cameras
-  plant/        Plant adapter, or a pinned copy of RUA's MuJoCo fixture
-  teacher/      Sandbox, prompts, program runner, trace format
-  scorer/       Frozen metrics, seeds, episode record
-  train/        Rollout collection, BC or DAgger, ONNX export
-  deploy/       RUA profile, policy settings, launch scripts
-  artifacts/    Ignored: rollouts, checkpoints, plots
+  profiles/                      Simulation-only SO-101 profile
+  scripts/                       run_episode.sh and probe.sh
+  src/autoresearch_bots/
+    config.py                    Paths and defaults
+    sim/                         MuJoCo environment and plant runner
+    sim/_rua_fixture/            Vendored RUA MuJoCo fixture
+    scorer/                      Frozen metrics and episode record
+    teacher/                     Baseline, timed sequence and reach probe
+  tests/                         Scorer tests
+  artifacts/                     Ignored: rollouts, checkpoints, plots
 ```
 
 Keep the large artifacts out of Git. Keep the scorer in its own package with a
@@ -202,9 +226,10 @@ version string. Record the version with every episode.
 | 0 | Task spec and frozen scorer | A number per episode | The scorer reproduces a fixed seed |
 | 1 | Hand-written teacher | A working baseline | The arm meets the ball in simulation |
 | 2 | Code-mode teacher | LLM programs and traces | The teacher improves over iterations |
-| 3 | Distillation | ONNX policy | The student tracks the teacher within the target gap |
-| 4 | Deployment | Policy profile in RUA | The student runs at 50 Hz with no trip |
-| 5 | Negative control | Fixed pick-and-place | The report states whether code was enough |
+| 3 | Camera perception | Ball estimate from frames | The teacher still meets the ball |
+| 4 | Distillation | Camera student | The student tracks the teacher within the target gap |
+| 5 | Optional deployment | ONNX adapter in RUA | The student runs at control rate with no trip |
+| 6 | Negative control | Fixed pick-and-place | The report states whether code was enough |
 
 ## Experiments
 
@@ -216,8 +241,9 @@ E2. Distillation. Compare behavior cloning and DAgger. Vary the rollout count.
 E3. Deployment. Compare three runners on the same task:
 
 1. The teacher program in Python.
-2. The teacher program ported to the controller.
-3. The ONNX student.
+2. The teacher program ported to a station client.
+3. The camera student as a station client.
+4. The ONNX student, only if the student needs control rate.
 
 Measure success, latency, jitter and tracking error.
 
@@ -230,7 +256,7 @@ E5. Generalization. Test unseen ball speeds, directions and camera latency.
 
 - The teacher score improves across iterations.
 - The student tracks the teacher within a stated gap.
-- The student runs at 50 Hz with lower jitter than the Python teacher.
+- The student sees only camera frames, joint state and the tool pose.
 - The report includes one honest negative result.
 
 A policy that only copies a slow program is not a success. A report that says
@@ -240,7 +266,8 @@ code was enough is a valid outcome.
 
 - The simulation-to-hardware gap. Motor delay, friction and camera noise differ.
 - A brittle teacher. The student inherits the teacher's failures.
-- A narrow ONNX contract. The student cannot learn perception in milestone 1.
+- Camera perception. The student must estimate the ball from pixels, and the
+  teacher never had to.
 - Scorer hacking. The LLM can optimize the metric instead of the task.
 - Data cost. Behavior cloning needs coverage of the variation.
 - Safety on hardware. Start in simulation and add a physical stop before the
@@ -256,11 +283,12 @@ code was enough is a valid outcome.
 
 ## Open decisions
 
-1. Keep the pose-only ONNX contract or extend the observation.
-2. Reuse `examples/mujoco_sim` directly or vendor a pinned copy.
-3. Run the teacher in a subprocess sandbox or in process with a timeout.
-4. Choose the first hardware milestone and the safety protocol.
-5. Choose the student architecture and the export path.
+1. Choose the launcher geometry: a ramp, a pendulum or a prescribed velocity.
+2. Choose the camera pipeline and the ball detector.
+3. Choose the student architecture: a small camera policy, a perception module
+   plus a planner, or a vision-language model.
+4. Run the teacher in a subprocess sandbox or in process with a timeout.
+5. Choose the first hardware milestone and the safety protocol.
 
 ## Dependencies
 

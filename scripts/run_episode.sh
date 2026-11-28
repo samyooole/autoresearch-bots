@@ -61,6 +61,8 @@ BALL_VELOCITY="${BALL_VELOCITY:-0,0,0}"
 DURATION_SECONDS="${DURATION_SECONDS:-10}"
 TEACHER_SPEED="${TEACHER_SPEED:-0.2}"
 TEACHER_LEAD="${TEACHER_LEAD:-0}"
+TEACHER="${TEACHER:-baseline}"
+INTERCEPT_Y="${INTERCEPT_Y:-0.0}"
 
 uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --socket-directory "$WORK_DIRECTORY" \
@@ -71,10 +73,18 @@ uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     >"$PLANT_LOG" 2>&1 &
 PLANT_PID=$!
 
-uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.teacher.baseline \
+if [[ "$TEACHER" == "timed" ]]; then
+    TEACHER_MODULE=autoresearch_bots.teacher.timed_sequence
+    TEACHER_EXTRA=(--intercept-y "$INTERCEPT_Y")
+else
+    TEACHER_MODULE=autoresearch_bots.teacher.baseline
+    TEACHER_EXTRA=(--lead-seconds "$TEACHER_LEAD")
+fi
+
+uv run --project "$REPOSITORY_ROOT" python -m "$TEACHER_MODULE" \
     --episode-directory "$EPISODE_DIRECTORY" \
     --speed-radians-per-second "$TEACHER_SPEED" \
-    --lead-seconds "$TEACHER_LEAD" \
+    "${TEACHER_EXTRA[@]}" \
     >"$TEACHER_LOG" 2>&1 &
 TEACHER_PID=$!
 
