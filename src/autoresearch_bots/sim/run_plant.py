@@ -30,6 +30,7 @@ from ..config import (
     EPISODE_FILE,
     EPISODE_SECONDS,
     PENDULUM_INTERCEPT_M,
+    PENDULUM_LENGTH_M,
     PENDULUM_RELEASE_ANGLE_RADIANS,
     PENDULUM_RELEASE_DELAY_S,
 )
@@ -99,9 +100,16 @@ def main() -> None:
     )
     parser.add_argument("--contact-tolerance", type=float, default=CONTACT_TOLERANCE_M)
     parser.add_argument(
-        "--intercept",
-        default=None,
-        help="x,y,z that the tool must occupy at contact; defaults to the pendulum bottom.",
+        "--window-min-y",
+        type=float,
+        default=-0.02,
+        help="Lower y of the intercept window on the pendulum upswing.",
+    )
+    parser.add_argument(
+        "--window-max-y",
+        type=float,
+        default=0.03,
+        help="Upper y of the intercept window on the pendulum upswing.",
     )
     parser.add_argument("--viewer", action="store_true")
     arguments = parser.parse_args()
@@ -165,13 +173,11 @@ def main() -> None:
         ball_start = _vector(data.xpos[ball_body])
         ball_velocity = (0.0, 0.0, 0.0)
 
-    if arguments.intercept is not None:
-        intercept = _parse_vector(arguments.intercept, 3)
-    elif arguments.launch == "pendulum":
-        intercept = PENDULUM_INTERCEPT_M
-    else:
-        intercept = None
-
+    window = (
+        (arguments.window_min_y, arguments.window_max_y)
+        if arguments.launch == "pendulum"
+        else None
+    )
     spec = EpisodeSpec(
         seed=arguments.seed,
         duration_s=arguments.duration_seconds,
@@ -181,11 +187,13 @@ def main() -> None:
         contact_tolerance_m=arguments.contact_tolerance,
         launch=arguments.launch,
         release_delay_s=arguments.release_delay,
-        intercept_m=intercept,
+        window_y_m=window,
     )
     scorer = InterceptionScorer(spec=spec)
     state_path = arguments.episode_directory / BALL_STATE_FILE
     episode_path = arguments.episode_directory / EPISODE_FILE
+    trace_path = arguments.episode_directory / "ball_trace.jsonl"
+    trace = trace_path.open("w")
 
     camera_views: dict[str, mujoco.MjvCamera | str] = {
         "overview": overview_camera(configs),
@@ -279,6 +287,19 @@ def main() -> None:
         scorer.update(
             float(data.time), tool_position, ball_position, contact_distance
         )
+        trace.write(
+            json.dumps(
+                {
+                    "time_s": float(data.time),
+                    "ball_position_m": ball_position,
+                    "ball_velocity_m_s": ball_velocity_now,
+                    "tool_position_m": tool_position,
+                    "contact_distance_m": contact_distance,
+                }
+            )
+            + "\n"
+        )
+        trace.flush()
         _write_json(
             state_path,
             {
@@ -292,6 +313,17 @@ def main() -> None:
                 "release_delay_s": arguments.release_delay,
                 "release_angle_radians": arguments.release_angle,
                 "pendulum_pivot_m": pendulum_pivot,
+                "intercept_window_m": (
+                    {
+                        "x": pendulum_pivot[0] if pendulum_pivot else PENDULUM_INTERCEPT_M[0],
+                        "y_min": window[0],
+                        "y_max": window[1],
+                        "pivot_m": pendulum_pivot,
+                        "length_m": PENDULUM_LENGTH_M,
+                    }
+                    if window is not None
+                    else None
+                ),
             },
         )
         cameras.serve_pending()
@@ -334,6 +366,7 @@ def main() -> None:
         reason = "disconnected"
         completed = False
     finally:
+        trace.close()
         cameras.close()
         if renderer is not None:
             renderer.close()

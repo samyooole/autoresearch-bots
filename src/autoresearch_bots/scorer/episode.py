@@ -31,6 +31,7 @@ class EpisodeSpec(BaseModel):
     release_delay_s: float = 0.0
     intercept_m: tuple[float, float, float] | None = None
     intercept_tolerance_m: float = 0.03
+    window_y_m: tuple[float, float] | None = None
 
 
 class EpisodeRecord(BaseModel):
@@ -44,6 +45,7 @@ class EpisodeRecord(BaseModel):
     tool_position_at_min_m: tuple[float, float, float] | None
     ball_position_at_min_m: tuple[float, float, float] | None
     tool_at_intercept: bool | None
+    ball_in_window: bool | None
     success: bool
     completed: bool
     reason: str
@@ -69,6 +71,10 @@ class InterceptionScorer:
         contact_distance_m: float | None = None,
     ) -> None:
         self.steps += 1
+        if self.spec.window_y_m is not None:
+            y = ball_position_m[1]
+            if not (self.spec.window_y_m[0] <= y <= self.spec.window_y_m[1]):
+                return
         center = _distance(tool_position_m, ball_position_m)
         if self._best_center is None or center < self._best_center:
             self._best_center = center
@@ -90,10 +96,15 @@ class InterceptionScorer:
                 _distance(self._best_tool, self.spec.intercept_m)
                 <= self.spec.intercept_tolerance_m
             )
+        ball_in_window: bool | None = None
+        if self.spec.window_y_m is not None and self._best_ball is not None:
+            y = self._best_ball[1]
+            ball_in_window = self.spec.window_y_m[0] <= y <= self.spec.window_y_m[1]
         success = (
             self._best_contact is not None
             and self._best_contact <= self.spec.contact_tolerance_m
             and (tool_at_intercept is not False)
+            and (ball_in_window is not False)
         )
         return EpisodeRecord(
             spec=self.spec,
@@ -104,6 +115,7 @@ class InterceptionScorer:
             tool_position_at_min_m=self._best_tool,
             ball_position_at_min_m=self._best_ball,
             tool_at_intercept=tool_at_intercept,
+            ball_in_window=ball_in_window,
             success=success,
             completed=completed,
             reason=reason,

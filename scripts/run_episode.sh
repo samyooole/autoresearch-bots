@@ -66,7 +66,9 @@ INTERCEPT_Y="${INTERCEPT_Y:-0.0}"
 LAUNCH="${LAUNCH:-static}"
 RELEASE_DELAY="${RELEASE_DELAY:-3.0}"
 RELEASE_ANGLE="${RELEASE_ANGLE:--0.5}"
-PENDULUM_TARGET="${PENDULUM_TARGET:-0.2,0,0.08}"
+PENDULUM_TARGET="${PENDULUM_TARGET:-}"
+WINDOW_MIN_Y="${WINDOW_MIN_Y:--0.02}"
+WINDOW_MAX_Y="${WINDOW_MAX_Y:-0.03}"
 
 uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --socket-directory "$WORK_DIRECTORY" \
@@ -76,6 +78,8 @@ uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --ball-velocity "$BALL_VELOCITY" \
     --release-delay "$RELEASE_DELAY" \
     --release-angle "$RELEASE_ANGLE" \
+    --window-min-y "$WINDOW_MIN_Y" \
+    --window-max-y "$WINDOW_MAX_Y" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$PLANT_LOG" 2>&1 &
 PLANT_PID=$!
@@ -87,7 +91,11 @@ case "$TEACHER" in
         ;;
     pendulum)
         TEACHER_MODULE=autoresearch_bots.teacher.preposition
-        TEACHER_EXTRA=(--target "$PENDULUM_TARGET")
+        if [[ -n "$PENDULUM_TARGET" ]]; then
+            TEACHER_EXTRA=(--target "$PENDULUM_TARGET")
+        else
+            TEACHER_EXTRA=()
+        fi
         ;;
     *)
         TEACHER_MODULE=autoresearch_bots.teacher.baseline
@@ -95,10 +103,13 @@ case "$TEACHER" in
         ;;
 esac
 
+TEACHER_ARGS=(--episode-directory "$EPISODE_DIRECTORY"
+    --speed-radians-per-second "$TEACHER_SPEED")
+if [[ ${#TEACHER_EXTRA[@]} -gt 0 ]]; then
+    TEACHER_ARGS+=("${TEACHER_EXTRA[@]}")
+fi
 uv run --project "$REPOSITORY_ROOT" python -m "$TEACHER_MODULE" \
-    --episode-directory "$EPISODE_DIRECTORY" \
-    --speed-radians-per-second "$TEACHER_SPEED" \
-    "${TEACHER_EXTRA[@]}" \
+    "${TEACHER_ARGS[@]}" \
     >"$TEACHER_LOG" 2>&1 &
 TEACHER_PID=$!
 

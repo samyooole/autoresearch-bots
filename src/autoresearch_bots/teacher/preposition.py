@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import time
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from hebbian_rua.client.contract.station_api import (
 )
 from hebbian_rua.client.station_client import WorldPositionMeters
 
-from ..config import BALL_STATE_FILE, EPISODE_FILE, PENDULUM_INTERCEPT_M
+from ..config import BALL_STATE_FILE, EPISODE_FILE
 
 
 def _read_json(path: Path) -> dict[str, object] | None:
@@ -52,16 +53,29 @@ def _parse_target(text: str) -> list[float]:
     return values
 
 
+def _target_from_window(state: dict[str, object]) -> list[float]:
+    window = state.get("intercept_window_m")
+    if not isinstance(window, dict):
+        raise SystemExit("no intercept window in the ball state")
+    pivot = window["pivot_m"]
+    length = float(window["length_m"])
+    y = float(window["y_max"]) - 0.005
+    z = float(pivot[2]) - math.sqrt(length**2 - (y - float(pivot[1])) ** 2)
+    return [float(window["x"]), y, z]
+
+
 async def run(
     episode_directory: Path,
     *,
-    target: list[float],
+    target: list[float] | None,
     speed_radians_per_second: float,
     wait_seconds: float,
 ) -> None:
     state_path = episode_directory / BALL_STATE_FILE
     episode_path = episode_directory / EPISODE_FILE
-    await _wait_for_ready(state_path, timeout_s=30.0)
+    state = await _wait_for_ready(state_path, timeout_s=30.0)
+    if target is None:
+        target = _target_from_window(state)
 
     async with StationClient() as station:
         arm_name = await station.resolve_arm_name(None)
@@ -109,9 +123,7 @@ async def run(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--episode-directory", type=Path, required=True)
-    parser.add_argument(
-        "--target", type=_parse_target, default=list(PENDULUM_INTERCEPT_M)
-    )
+    parser.add_argument("--target", type=_parse_target, default=None)
     parser.add_argument("--speed-radians-per-second", type=float, default=0.2)
     parser.add_argument("--wait-seconds", type=float, default=30.0)
     arguments = parser.parse_args()

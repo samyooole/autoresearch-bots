@@ -23,12 +23,12 @@
     <geom name="floor" size="0 0 0.05" type="plane" material="floor" friction="0.7 0.005 0.0001"/>
 
     <!-- A visual support post. It does not collide. -->
-    <body name="pendulum_support" pos="0.2 0 0.14">
-      <geom name="pendulum_support_geom" type="cylinder" size="0.008 0.14" material="rod"
+    <body name="pendulum_support" pos="0.2 0 0.19">
+      <geom name="pendulum_support_geom" type="cylinder" size="0.008 0.19" material="rod"
         contype="0" conaffinity="0"/>
     </body>
 
-    <body name="pendulum" pos="0.2 0 0.28">
+    <body name="pendulum" pos="0.2 0 0.38">
       <joint name="pendulum_hinge" type="hinge" axis="1 0 0" range="-1.2 1.2"
         damping="0.01" armature="0.0001"/>
       <geom name="pendulum_rod" type="capsule" fromto="0 0 0 0 0 -0.2" size="0.005"

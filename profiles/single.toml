@@ -10,3 +10,8 @@ self_collision_check = false
 [rest_reference]
 joint_positions_radians = [0.0, -1.0, 1.0, 0.5, 0.0]
 joint_tolerances_radians = [0.15, 0.10, 0.10, 0.10, 6.3]
+
+[surface_guard]
+# The simulation floor is the table. Allow a small dip for the +y approach.
+surface_height_meters = -0.05
+leeway_meters = 0.01

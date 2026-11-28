@@ -58,8 +58,8 @@ Four teachers exist:
   scores the episode.
 
 The scorer uses the true distance between the ball and the gripper fingers, not
-the tool frame. Success means contact within 5 mm and the tool within 3 cm of
-the intercept. The tool frame is the midpoint between the fingers, so a
+the tool frame. Success means contact within 5 mm while the ball is inside the
+intercept window. The tool frame is the midpoint between the fingers, so a
 tool-frame distance understates a real touch.
 
 Setup:
@@ -88,8 +88,15 @@ uv run python -m autoresearch_bots.teacher.llm_loop --attempts 3
 ```
 
 The LLM loop writes each attempt to `artifacts/llm-teacher/<run>/attempt-XX/`.
-It starts a fresh station and plant for each attempt. The first DeepSeek attempt
-succeeded with a finger contact of -8.9 mm and `tool_at_intercept: true`.
+It starts a fresh station and plant for each attempt. It randomizes the release
+angle and the release delay unless you pass them.
+
+On one fixed episode with release angle -0.58 and release delay 2.8 s:
+
+- The constant program aimed at `(0.2, 0, 0.08)` failed with a 9.8 mm contact.
+- The hand-written preposition teacher succeeded with a -7.2 mm contact.
+- The DeepSeek program succeeded with a 0.25 mm contact. It read the window,
+  computed a target on the swing, previewed it, and moved there.
 
 The teacher API is `src/autoresearch_bots/teacher/api.py`, and the import a
 program uses is `from rua_teacher import Robot`. The prompt is
@@ -108,25 +115,28 @@ Known limits of this skeleton:
 - The local profile turns off the self-collision guard. RUA reports the folded
   rest pose as a shoulder-to-gripper collision. Turn the guard back on before
   any hardware work.
-- The timed and preposition teachers fix the intercept before they submit. They
-  do not correct during the sequence.
+- The timed and preposition teachers fix the target before they submit. They do
+  not correct during the sequence.
 - The LLM sandbox is a timeout and a fixed API, not a security boundary.
-- The pendulum intercept is fixed at the bottom of the swing. It does not vary
-  across attempts yet.
+- The intercept window is fixed around the bottom of the swing. The release
+  angle and delay vary, but the window does not vary yet.
+- The arm's fingers are long. A tool pose that is reachable can still block the
+  ball before the window. The current pivot and window avoid that, but a new
+  window needs a trace check.
 
 To find a reachable target, run `./scripts/probe.sh`. It starts the station and
 plant, then prints a reachability grid for previews. No motion occurs.
 
 ## Next steps
 
-1. Run several LLM attempts and compare the programs. Check whether the model
-   improves when it sees the previous result.
-2. Vary the intercept and the release angle so the model must predict the swing
-   instead of hardcoding the bottom point.
+1. Run a multi-episode comparison. Use 10 fixed episodes with a constant
+   program, the hand-written teacher and the LLM teacher. Report success rates,
+   not one episode.
+2. Vary the intercept window as well as the release angle and delay.
 3. Replace the ground-truth ball state with camera perception. The plant
    already serves an overview frame and a wrist frame.
-4. Add the negative control. A fixed pick-and-place shows whether code alone is
-   enough.
+4. Add the negative control at the task level. A fixed pick-and-place shows
+   whether code alone is enough.
 5. Add the student. Its observation is the camera and the joint state, not the
    ball's ground truth.
 6. Turn the self-collision guard back on and validate the pose before any
@@ -170,31 +180,31 @@ previous action), returns `action` (1x5), and runs at 50 Hz. It sees poses and
 joints, not pixels. Moving a camera policy into that adapter is a separate
 change. Do not add a ground-truth ball vector to the adapter.
 
-## First task: rolling-ball interception
+## First task: pendulum interception
 
-The task is to meet a ball that rolls across a table.
+The task is to meet a ball on a pendulum swing.
 
 Why this task:
 
-- It needs feedback. The ball moves, so a fixed trajectory fails.
+- The ball moves, so a fixed target fails.
 - The scorer is automatic and cheap.
 - The setup is safe. There is no person in the workspace.
 - It extends to catching, which is a harder follow-up.
-- It is the handshake problem without the human.
 
 Scene:
 
 - One SO-101 arm on a table.
-- A ball with randomized speed, direction and start position.
+- A pendulum with a 0.2 m rod and a 3 cm ball, pivot at `(0.2, 0, 0.38)`.
+- An intercept window from `y = -0.02` to `y = 0.03` on the swing.
 - An overview camera and a wrist camera.
-- Randomized camera latency and actuator delay.
+- A randomized release angle and release delay.
 
 Teacher program:
 
-1. Read the ball state and the joint state.
-2. Predict the intercept point and the arrival time.
-3. Build a timed action sequence.
-4. Submit the sequence through the station.
+1. Read the ball state, the window and the joint state.
+2. Choose a point in the window and compute its z on the swing.
+3. Preview the point, then submit a timed move.
+4. Wait for the ball to pass.
 
 Student input and output:
 
@@ -204,7 +214,8 @@ Student input and output:
 
 Scorer:
 
-- Success when the ball is within 5 mm of the gripper fingers.
+- Success when the ball is within 5 mm of the gripper fingers and inside the
+  window.
 - Record the closest contact, the time of contact and the tool position.
 - Fail on a protective stop or a lost ball.
 
@@ -216,8 +227,8 @@ Scorer:
    read or edit it.
 3. Use a bounded task family for training. The LLM can propose variants, but the
    student trains on a fixed distribution.
-4. Require a closed-loop teacher. An open-loop plan turns the student into a
-   tape recorder.
+4. Require the teacher to use the current ball state, not a fixed target. A
+   fixed target turns the student into a tape recorder.
 5. Measure the teacher in Python before training. If the program is fast enough
    and succeeds, report that the policy was not needed.
 

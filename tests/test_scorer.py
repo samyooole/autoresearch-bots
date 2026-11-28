@@ -20,6 +20,7 @@ def test_contact_is_success() -> None:
     record = scorer.finish(reason="test", completed=True)
     assert record.success
     assert record.min_contact_distance_m == 0.0
+    assert record.ball_in_window is None
 
 
 def test_close_approach_counts_as_success() -> None:

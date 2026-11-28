@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 import subprocess
 import time
@@ -44,7 +45,13 @@ def _score(item: dict[str, Any]) -> tuple[int, float]:
     )
 
 
-def _run_program(attempt_directory: Path, timeout_s: float) -> dict[str, Any]:
+def _run_program(
+    attempt_directory: Path,
+    timeout_s: float,
+    *,
+    release_angle: float,
+    release_delay: float,
+) -> dict[str, Any]:
     program = attempt_directory / "program.py"
     command = [
         str(REPOSITORY_ROOT / "scripts" / "run_program.sh"),
@@ -58,8 +65,8 @@ def _run_program(attempt_directory: Path, timeout_s: float) -> dict[str, Any]:
         {
             "LAUNCH": "pendulum",
             "DURATION_SECONDS": "8",
-            "RELEASE_DELAY": "3.0",
-            "RELEASE_ANGLE": "-0.5",
+            "RELEASE_DELAY": f"{release_delay}",
+            "RELEASE_ANGLE": f"{release_angle}",
         }
     )
     try:
@@ -94,6 +101,9 @@ def main() -> None:
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--model", default=None)
     parser.add_argument("--run-timeout", type=float, default=120.0)
+    parser.add_argument("--release-angle", type=float, default=None)
+    parser.add_argument("--release-delay", type=float, default=None)
+    parser.add_argument("--seed", type=int, default=0)
     arguments = parser.parse_args()
 
     load_environment()
@@ -108,8 +118,19 @@ def main() -> None:
 
     print(f"model: {model}")
     print(f"artifacts: {root}")
+    rng = random.Random(arguments.seed)
 
     for attempt in range(arguments.attempts):
+        release_angle = (
+            arguments.release_angle
+            if arguments.release_angle is not None
+            else rng.uniform(-0.6, -0.45)
+        )
+        release_delay = (
+            arguments.release_delay
+            if arguments.release_delay is not None
+            else rng.uniform(1.8, 3.0)
+        )
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt(attempt, history)},
@@ -129,13 +150,29 @@ def main() -> None:
         (attempt_directory / "model.txt").write_text(text)
         (attempt_directory / "program.py").write_text(program + "\n")
 
-        print(f"attempt {attempt}: running {attempt_directory.name}")
-        result = _run_program(attempt_directory, arguments.run_timeout)
-        history.append({"attempt": attempt, "program": program, "result": result})
+        print(
+            f"attempt {attempt}: angle={release_angle:0.3f} "
+            f"delay={release_delay:0.3f} running {attempt_directory.name}"
+        )
+        result = _run_program(
+            attempt_directory,
+            arguments.run_timeout,
+            release_angle=release_angle,
+            release_delay=release_delay,
+        )
+        history.append(
+            {
+                "attempt": attempt,
+                "program": program,
+                "result": result,
+                "release_angle": release_angle,
+                "release_delay": release_delay,
+            }
+        )
         print(
             f"attempt {attempt}: success={result.get('success')} "
             f"contact={result.get('min_contact_distance_m')} "
-            f"tool_at_intercept={result.get('tool_at_intercept')}"
+            f"ball_in_window={result.get('ball_in_window')}"
         )
         if best is None or _score(history[-1]) > _score(best):
             best = history[-1]

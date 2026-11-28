@@ -16,7 +16,10 @@ from hebbian_rua import StationClient
 from hebbian_rua.client.contract.station_api import (
     ActionSequenceMove,
     ActionSequencePoseMovement,
+    ApproachDirection,
     ArmMode,
+    GraspOrientation,
+    NamedApproach,
     PreviewRefused,
     ProjectedPoseOutcome,
     QuaternionOrientation,
@@ -98,11 +101,31 @@ class Robot:
             "tool": tool,
         }
 
-    def preview(self, position: list[float]) -> dict[str, Any]:
-        """Ask the station whether the tool can reach a position."""
+    def preview(
+        self,
+        position: list[float],
+        *,
+        approach: str | list[float] | None = None,
+        jaw_yaw: float = 0.0,
+    ) -> dict[str, Any]:
+        """Ask the station whether the tool can reach a position.
 
+        ``approach`` is ``"down"``, ``"forward"`` or a world direction. Without
+        it, the solver chooses the orientation.
+        """
+
+        if approach is None:
+            orientation = None
+        elif isinstance(approach, str):
+            orientation = GraspOrientation(
+                approach=NamedApproach(approach), jaw_yaw_radians=jaw_yaw
+            )
+        else:
+            orientation = GraspOrientation(
+                approach=ApproachDirection(list(approach)), jaw_yaw_radians=jaw_yaw
+            )
         preview = self._run(
-            self._arm.preview_pose(WorldPositionMeters(list(position)))
+            self._arm.preview_pose(WorldPositionMeters(list(position)), orientation)
         )
         if isinstance(preview, PreviewRefused):
             return {"ok": False, "reason": preview.reason, "detail": preview.detail}
@@ -126,10 +149,12 @@ class Robot:
         *,
         at_seconds: float = 0.0,
         speed: float = 0.2,
+        approach: str | list[float] | None = None,
+        jaw_yaw: float = 0.0,
     ) -> dict[str, Any]:
         """Pre-position at a position. ``at_seconds`` is the earliest arrival."""
 
-        preview = self.preview(position)
+        preview = self.preview(position, approach=approach, jaw_yaw=jaw_yaw)
         if not preview.get("ok"):
             return preview
         goal = ActionSequencePoseMovement(
