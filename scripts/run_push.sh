@@ -9,6 +9,8 @@ export RUA_ROOT
 WORK_DIRECTORY="$(mktemp -d /tmp/ar-st-XXXXXX)"
 EPISODE_DIRECTORY="$(mktemp -d /tmp/ar-push-XXXXXX)"
 DURATION_SECONDS="${DURATION_SECONDS:-12}"
+BLOCK_START="${BLOCK_START:-0.2,0,0.02}"
+TARGET="${TARGET:-0.2,0.06,0.02}"
 
 cleanup() {
     if [[ -n "${STATION_PID:-}" ]]; then
@@ -41,6 +43,8 @@ done
 uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_push_plant \
     --socket-directory "$WORK_DIRECTORY" \
     --episode-directory "$EPISODE_DIRECTORY" \
+    --block-start "$BLOCK_START" \
+    --target "$TARGET" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$EPISODE_DIRECTORY/plant.log" 2>&1 &
 PLANT_PID=$!

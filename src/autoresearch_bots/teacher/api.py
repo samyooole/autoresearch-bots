@@ -257,6 +257,17 @@ class Robot:
             "joints": list(outcome.pose.joints),
         }
 
+    def _record_decision(self, position: list[float], speed: float) -> None:
+        scene_path = self.episode_directory / "scene_state.json"
+        if not scene_path.exists():
+            return
+        row = {
+            "observation": {"scene": json.loads(scene_path.read_text())},
+            "action": {"position": [float(value) for value in position], "speed": speed},
+        }
+        with (self.episode_directory / "decisions.jsonl").open("a") as stream:
+            stream.write(json.dumps(row) + "\n")
+
     def move(
         self,
         position: list[float],
@@ -268,6 +279,7 @@ class Robot:
     ) -> dict[str, Any]:
         """Pre-position at a position. ``at_seconds`` is the earliest arrival."""
 
+        self._record_decision(position, speed)
         preview = self.preview(position, approach=approach, jaw_yaw=jaw_yaw)
         if not preview.get("ok"):
             return preview

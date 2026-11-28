@@ -340,6 +340,22 @@ baseline on a multi-step task. It also shows the next student problem: the
 teacher is a feedback loop, not one fixed sequence, so the push student needs a
 closed-loop policy or a sequence of pushes.
 
+Closed-loop push student:
+
+- The teacher logs every `move` with the block, target and tool state.
+- The collector ran eight varied episodes. Four succeeded, giving 44 decisions.
+- The MLP learned the next `(y, z)` push target. Its test RMSE was 2.8 cm.
+- It failed all four held-out episodes, with target distances from 3.5 cm to
+  6.5 cm.
+
+The failure has two causes. The teacher succeeds about half the time across the
+varied push episodes, so the dataset is small. The student also has to learn the
+lift, approach, push and retreat sequence from those few rows.
+
+Next: collect more successful teacher episodes and script the approach and
+retreat, so the MLP only learns the push target. That is a smaller, better
+posed learning problem.
+
 ## Constraints
 
 1. Do not give the student the ball's ground truth. Its observation must be

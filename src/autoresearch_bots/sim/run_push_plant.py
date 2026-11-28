@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--episode-directory", type=Path, required=True)
     parser.add_argument("--duration-seconds", type=float, default=PUSH_DURATION_S)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--block-start", default="0.2,0,0.02")
     parser.add_argument("--target", default=",".join(map(str, PUSH_TARGET_M)))
     parser.add_argument("--tolerance", type=float, default=PUSH_TOLERANCE_M)
     arguments = parser.parse_args()
@@ -69,9 +70,16 @@ def main() -> None:
     block_qpos = int(block_joint.qposadr[0])
     block_qvel = int(block_joint.dofadr[0])
     tool_body = int(model.body(scene_name(arm, config.tool_link)).id)
-    start_block = _vector(data.qpos[block_qpos : block_qpos + 3])
+    block_parts = [float(part) for part in arguments.block_start.split(",")]
+    block_start = (block_parts[0], block_parts[1], block_parts[2])
     target_parts = [float(part) for part in arguments.target.split(",")]
     target = (target_parts[0], target_parts[1], target_parts[2])
+    data.qpos[block_qpos : block_qpos + 7] = [*block_start, 1.0, 0.0, 0.0, 0.0]
+    data.qvel[block_qvel : block_qvel + 6] = [0.0] * 6
+    target_geom = int(model.geom("target").id)
+    model.geom_pos[target_geom] = [target[0], target[1], 0.001]
+    mujoco.mj_forward(model, data)
+    start_block = _vector(data.qpos[block_qpos : block_qpos + 3])
 
     spec = PushSpec(
         seed=arguments.seed,
