@@ -12,6 +12,8 @@ dependencies = [
     "pillow>=12.3.0",
     "pydantic>=2.11",
     "python-dotenv>=1.0",
+    "scikit-learn>=1.5",
+    "joblib>=1.4",
 ]
 
 [project.optional-dependencies]

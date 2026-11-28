@@ -110,6 +110,26 @@ class Robot:
         frame = self._run(self._client.camera_jpeg(name))
         return frame.jpeg
 
+    def mark_target(self, target: list[float]) -> None:
+        """Write the target a teacher program actually commands."""
+
+        (self.episode_directory / "target.json").write_text(
+            json.dumps({"target": [float(value) for value in target]}, indent=2)
+        )
+
+    def record(self) -> dict[str, Any]:
+        """Write the first decision's observation for the student dataset."""
+
+        observation = {
+            "estimate": self.estimate(),
+            "state": self.state(),
+            "task": self.task(),
+        }
+        (self.episode_directory / "observation.json").write_text(
+            json.dumps(observation, indent=2)
+        )
+        return observation
+
     def task(self) -> dict[str, Any]:
         """The task state. It does not include the ball's ground truth."""
 

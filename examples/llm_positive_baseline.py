@@ -16,6 +16,7 @@ with Robot() as robot:
     print("task:", task)
     print("estimate:", estimate)
     print("state:", state)
+    robot.record()
 
     pivot = task["pendulum_pivot_m"]
     length = float(task["pendulum_length_m"])
@@ -112,6 +113,7 @@ with Robot() as robot:
             continue
 
         try:
+            robot.mark_target(target)
             res = robot.move(target, at_seconds=0.0, speed=1.0,
                              approach=approach, jaw_yaw=jaw_yaw)
         except Exception as exc:
@@ -138,6 +140,7 @@ with Robot() as robot:
             pv_pre = robot.preview(pre, approach=None, jaw_yaw=0.0)
             print("pre preview:", pv_pre)
             if pv_pre.get("ok") and pv_pre.get("within_tolerance"):
+                robot.mark_target(pre)
                 res_pre = robot.move(pre, at_seconds=0.0, speed=1.0,
                                      approach=None, jaw_yaw=0.0)
                 print("pre move result:", res_pre)

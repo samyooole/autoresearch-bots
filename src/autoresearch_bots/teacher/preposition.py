@@ -39,6 +39,8 @@ def run(
                 length**2 - (y - float(pivot[1])) ** 2
             )
             target = [float(pivot[0]), y, z]
+        robot.record()
+        robot.mark_target(target)
         print(f"pre-positioning at {target}")
         result = robot.move(
             target, at_seconds=0.0, speed=speed_radians_per_second

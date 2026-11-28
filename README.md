@@ -157,20 +157,53 @@ Known limits of this skeleton:
 To find a reachable target, run `./scripts/probe.sh`. It starts the station and
 plant, then prints a reachability grid for previews. No motion occurs.
 
+## Student pipeline
+
+The teacher writes `observation.json` at its first decision: the camera
+estimate, the arm state and the task. It also writes `target.json` with the
+commanded target. The collector runs the positive LLM program and the negative
+hand-written teacher over 12 episodes and writes
+`artifacts/student/dataset.jsonl`. The label is the teacher's commanded target,
+not the pose where the fingers happened to meet the ball.
+
+`student/features.py` builds a 24-value feature vector. `student/train.py` fits
+a small MLP with two 32-unit layers to predict the in-plane target `(y, z)`, and
+saves `student.joblib` and `metadata.json`. `examples/student_program.py` loads
+the model, reads the same observation, predicts the target, takes `x` from the
+pendulum plane, and calls the same move path.
+
+```sh
+uv run python scripts/collect_dataset.py
+uv run python -m autoresearch_bots.student.train
+uv run python scripts/evaluate_student.py
+```
+
+The first student predicts one target pose and uses the free approach.
+
+The first run collected 12 episodes, all successful. The model learns the
+in-plane target `(y, z)` and takes `x` from the pendulum plane. On the three
+test rows the RMSE was 1.6 cm, with 2.2 cm on y and 0.08 cm on z. On four
+held-out episodes, two per side, the student succeeded 4/4. Contact distances
+were -7.1 mm to -9.9 mm.
+
+The positive side succeeded with the free approach. The teacher's search
+distilled into a single target, which is the result the pipeline needed.
+
+The held-out set is small and close to the training distribution. Treat the
+result as a pipeline check, not a generalization claim.
+
 ## Next steps
 
-1. Run the five-episode comparison. Use the constant program, the hand-written
-   teacher and the LLM teacher on the same episodes. Report success rates, not
-   one episode.
-2. Vary the band size and distance, not only the side.
-3. Run the five-episode comparison again with the camera estimate. The
-   hand-written teacher does not need it, but the LLM teacher now uses it.
-4. Add the negative control at the task level. A fixed pick-and-place shows
-   whether code alone is enough.
-5. Add the student. Its observation is the camera and the joint state, not the
-   ball's ground truth.
-6. Turn the self-collision guard back on and validate the pose before any
-   hardware work.
+1. Scale the dataset and the held-out set. The first model saw 12 episodes and
+   four held-out episodes.
+2. Run ablations: no camera estimate, no side feature, a linear model and a
+   larger MLP.
+3. Export the student to ONNX and run it inside RUA's policy adapter if it needs
+   control rate.
+4. Repeat the vertical slice on a second task, then extract the framework
+   contracts.
+5. Turn the self-collision and surface guards back on and validate the pose
+   before any hardware work.
 
 ## The loop
 
@@ -246,8 +279,8 @@ Teacher program:
 
 Student input and output:
 
-- Input: camera frames, joint state and the tool pose.
-- Output: a target pose or a short action sequence.
+- Input: the camera estimate, the joint state, the tool pose and the task.
+- Output: a target pose in the pendulum plane.
 - The student does not read the ball's ground truth.
 
 Scorer:
@@ -278,8 +311,8 @@ autoresearch-bots/
   README.md
   .env.example                   DeepSeek key and endpoint names
   profiles/                      Simulation-only SO-101 profile
-  scripts/                       run_episode.sh, run_program.sh, probe.sh, compare.py
-  examples/                      Hand-written teacher programs
+  scripts/                       Episode runners, probe, compare, collect, evaluate
+  examples/                      Teacher programs and the student program
   src/rua_teacher.py             Import shim for model-written programs
   src/autoresearch_bots/
     config.py                    Paths, defaults and .env loading
@@ -287,6 +320,7 @@ autoresearch-bots/
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
     perception/                  Red-ball detection and plane projection
     scorer/                      Frozen metrics and episode record
+    student/                     Dataset features and MLP training
     teacher/api.py               Small synchronous API for a program
     teacher/baseline.py          One-shot pose teacher
     teacher/timed_sequence.py    Constant-velocity timed teacher
@@ -310,7 +344,7 @@ version string. Record the version with every episode.
 | 1 | Hand-written teacher | A working baseline | The arm meets the ball in simulation |
 | 2 | Code-mode teacher | LLM programs and traces | The teacher improves over iterations |
 | 3 | Camera perception | Ball estimate from frames | The teacher still meets the ball |
-| 4 | Distillation | Camera student | The student tracks the teacher within the target gap |
+| 4 | Distillation | First MLP student | The student matches the teacher on held-out episodes |
 | 5 | Optional deployment | ONNX adapter in RUA | The student runs at control rate with no trip |
 | 6 | Negative control | Fixed pick-and-place | The report states whether code was enough |
 
@@ -341,7 +375,7 @@ E5. Generalization. Test unseen ball speeds, directions and camera latency.
 
 - The teacher score improves across iterations.
 - The student tracks the teacher within a stated gap.
-- The student sees only camera frames, joint state and the tool pose.
+- The student sees only the camera estimate, the joint state and the task.
 - The report includes one honest negative result.
 
 A policy that only copies a slow program is not a success. A report that says
@@ -351,8 +385,10 @@ code was enough is a valid outcome.
 
 - The simulation-to-hardware gap. Motor delay, friction and camera noise differ.
 - A brittle teacher. The student inherits the teacher's failures.
-- Camera perception. The student must estimate the ball from pixels, and the
-  teacher never had to.
+- Camera perception. The estimate is synthetic and clean. Occlusion, lighting
+  and hardware calibration are not handled.
+- Small dataset. The first student result is a pipeline check, not a
+  generalization claim.
 - Scorer hacking. The LLM can optimize the metric instead of the task.
 - Data cost. Behavior cloning needs coverage of the variation.
 - Safety on hardware. Start in simulation and add a physical stop before the
@@ -368,20 +404,19 @@ code was enough is a valid outcome.
 
 ## Open decisions
 
-1. How to vary the intercept and the release angle so the model must predict
-   the swing instead of hardcoding the bottom point.
-2. Choose the camera pipeline and the ball detector.
-3. Choose the student architecture: a small camera policy, a perception module
-   plus a planner, or a vision-language model.
-4. Choose the LLM attempt count and the token budget. DeepSeek used most of a
-   16k output budget on reasoning in the first attempt.
-5. Choose the first hardware milestone and the safety protocol.
+1. How large the dataset and the held-out set must be before the student result
+   means anything.
+2. Which ablation shows that the student needs the camera estimate.
+3. Whether the student stays a station client or moves into RUA's ONNX adapter.
+4. Which second task proves the framework contracts.
+5. The first hardware milestone and the safety protocol.
 
 ## Dependencies
 
 - RUA, pinned by version or git SHA. MIT license.
 - MuJoCo, pinned. The RUA fixture uses version 4.0.1.
-- NumPy, SciPy, PyTorch, ONNX and ONNX Runtime, pinned in the lockfile.
+- NumPy, SciPy, scikit-learn, joblib and Pillow, pinned in the lockfile.
+- ONNX and ONNX Runtime only when the student exports to RUA's adapter.
 - ORA, read-only reference. Apache-2.0. Keep its notice if you copy code.
 
 ## References
