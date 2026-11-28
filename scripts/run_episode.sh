@@ -8,8 +8,9 @@ export RUA_ROOT
 
 # Unix socket paths have a short limit on macOS. Keep the station work directory
 # under /tmp, as the RUA station does by default.
-WORK_DIRECTORY="$(mktemp -d /tmp/ar-st-XXXXXX)"
-EPISODE_DIRECTORY="$(mktemp -d /tmp/ar-ep-XXXXXX)"
+WORK_DIRECTORY="${WORK_DIRECTORY:-$(mktemp -d /tmp/ar-st-XXXXXX)}"
+EPISODE_DIRECTORY="${EPISODE_DIRECTORY:-$(mktemp -d /tmp/ar-ep-XXXXXX)}"
+mkdir -p "$EPISODE_DIRECTORY"
 export EPISODE_DIRECTORY
 
 STATION_LOG="$EPISODE_DIRECTORY/station.log"

@@ -104,6 +104,7 @@ def main() -> None:
     parser.add_argument("--release-angle", type=float, default=None)
     parser.add_argument("--release-delay", type=float, default=None)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--run-directory", type=Path, default=None)
     arguments = parser.parse_args()
 
     load_environment()
@@ -111,7 +112,11 @@ def main() -> None:
     client = OpenAI(api_key=deepseek_api_key(), base_url=deepseek_base_url())
 
     run_id = time.strftime("%Y%m%d-%H%M%S")
-    root = REPOSITORY_ROOT / "artifacts" / "llm-teacher" / run_id
+    root = (
+        arguments.run_directory
+        if arguments.run_directory is not None
+        else REPOSITORY_ROOT / "artifacts" / "llm-teacher" / run_id
+    )
     root.mkdir(parents=True, exist_ok=True)
     history: list[dict[str, Any]] = []
     best: dict[str, Any] | None = None

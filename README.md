@@ -87,6 +87,17 @@ Run the LLM teacher:
 uv run python -m autoresearch_bots.teacher.llm_loop --attempts 3
 ```
 
+Run the five-episode comparison:
+
+```sh
+uv run python scripts/compare.py
+```
+
+It runs the constant program, the hand-written preposition teacher and the LLM
+teacher on the same five episodes. The episodes are fixed in `scripts/compare.py`
+with release angles from -0.6 to -0.45 rad and delays from 1.8 to 3.0 s. It writes
+`artifacts/comparison/<run>/comparison.json` and prints a summary.
+
 The LLM loop writes each attempt to `artifacts/llm-teacher/<run>/attempt-XX/`.
 It starts a fresh station and plant for each attempt. It randomizes the release
 angle and the release delay unless you pass them.
@@ -129,9 +140,9 @@ plant, then prints a reachability grid for previews. No motion occurs.
 
 ## Next steps
 
-1. Run a multi-episode comparison. Use 10 fixed episodes with a constant
-   program, the hand-written teacher and the LLM teacher. Report success rates,
-   not one episode.
+1. Run the five-episode comparison. Use the constant program, the hand-written
+   teacher and the LLM teacher on the same episodes. Report success rates, not
+   one episode.
 2. Vary the intercept window as well as the release angle and delay.
 3. Replace the ground-truth ball state with camera perception. The plant
    already serves an overview frame and a wrist frame.
@@ -240,7 +251,7 @@ autoresearch-bots/
   README.md
   .env.example                   DeepSeek key and endpoint names
   profiles/                      Simulation-only SO-101 profile
-  scripts/                       run_episode.sh, run_program.sh, probe.sh
+  scripts/                       run_episode.sh, run_program.sh, probe.sh, compare.py
   examples/                      Hand-written teacher programs
   src/rua_teacher.py             Import shim for model-written programs
   src/autoresearch_bots/
