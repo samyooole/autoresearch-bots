@@ -8,8 +8,10 @@ dependencies = [
     "hebbian-rua==0.1.8",
     "mujoco>=3.17.0",
     "numpy>=2",
+    "openai>=3.49.0",
     "pillow>=12.3.0",
     "pydantic>=2.11",
+    "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]

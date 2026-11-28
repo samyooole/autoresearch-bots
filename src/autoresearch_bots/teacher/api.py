@@ -1,0 +1,149 @@
+"""Small synchronous API for a model-written teacher program.
+
+The program sees only this API, the standard library and NumPy. It never sees
+the station client directly, so the safe motion path stays in one place.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from typing import Any, Self
+
+from hebbian_rua import StationClient
+from hebbian_rua.client.contract.station_api import (
+    ActionSequenceMove,
+    ActionSequencePoseMovement,
+    ArmMode,
+    PreviewRefused,
+    ProjectedPoseOutcome,
+    QuaternionOrientation,
+    UnavailableProjection,
+)
+from hebbian_rua.client.station_client import WorldPositionMeters
+
+from ..config import BALL_STATE_FILE
+
+
+class Robot:
+    """One teacher episode against the running station."""
+
+    def __init__(self, station_url: str | None = None) -> None:
+        if station_url is not None:
+            os.environ["HEBBIAN_STATION_URL"] = station_url
+        episode = os.environ.get("AUTORESEARCH_EPISODE_DIR")
+        if not episode:
+            raise RuntimeError("AUTORESEARCH_EPISODE_DIR is not set")
+        self.episode_directory = Path(episode)
+        self._loop = asyncio.new_event_loop()
+        self._client: Any = None
+        self._lease_context: Any = None
+        self._lease: Any = None
+        self._arm: Any = None
+        self._moving: Any = None
+        self._connect()
+
+    def _run(self, awaitable: Any) -> Any:
+        return self._loop.run_until_complete(awaitable)
+
+    def _connect(self) -> None:
+        self._client = self._run(StationClient().__aenter__())
+        arm_name = self._run(self._client.resolve_arm_name(None))
+        self._arm = self._client.arm(arm_name)
+        self._lease_context = self._client.holding_lease("llm teacher")
+        self._lease = self._run(self._lease_context.__aenter__())
+        self._moving = self._lease.arm(arm_name)
+        state = self._run(self._arm.state())
+        if state.mode != ArmMode.holding:
+            enabled = self._run(self._arm.enable())
+            if not enabled.completed:
+                raise RuntimeError(f"could not enable the arm: {enabled}")
+
+    def close(self) -> None:
+        try:
+            if self._lease_context is not None:
+                self._run(self._lease_context.__aexit__(None, None, None))
+        finally:
+            if self._client is not None:
+                self._run(self._client.__aexit__(None, None, None))
+            self._loop.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def ball(self) -> dict[str, Any]:
+        """The plant's published ball and launch state."""
+
+        return json.loads((self.episode_directory / BALL_STATE_FILE).read_text())
+
+    def state(self) -> dict[str, Any]:
+        """The measured arm state and tool pose."""
+
+        state = self._run(self._arm.state())
+        tool = None
+        if state.tool is not None:
+            tool = {
+                "position": list(state.tool.position),
+                "quaternion": list(state.tool.quaternion),
+            }
+        return {
+            "mode": str(state.mode),
+            "joints": list(state.measured_joints),
+            "gripper_opening": state.gripper_opening,
+            "tool": tool,
+        }
+
+    def preview(self, position: list[float]) -> dict[str, Any]:
+        """Ask the station whether the tool can reach a position."""
+
+        preview = self._run(
+            self._arm.preview_pose(WorldPositionMeters(list(position)))
+        )
+        if isinstance(preview, PreviewRefused):
+            return {"ok": False, "reason": preview.reason, "detail": preview.detail}
+        outcome = preview.outcome
+        if isinstance(outcome, UnavailableProjection):
+            return {"ok": False, "reason": "unavailable", "detail": outcome.reason}
+        if not isinstance(outcome, ProjectedPoseOutcome):
+            return {"ok": False, "reason": "unexpected_preview"}
+        return {
+            "ok": True,
+            "within_tolerance": outcome.within_tolerance,
+            "reason": outcome.reason,
+            "position": list(outcome.pose.position),
+            "quaternion": list(outcome.pose.quaternion),
+            "joints": list(outcome.pose.joints),
+        }
+
+    def move(
+        self,
+        position: list[float],
+        *,
+        at_seconds: float = 0.0,
+        speed: float = 0.2,
+    ) -> dict[str, Any]:
+        """Pre-position at a position. ``at_seconds`` is the earliest arrival."""
+
+        preview = self.preview(position)
+        if not preview.get("ok"):
+            return preview
+        goal = ActionSequencePoseMovement(
+            position=list(preview["position"]),
+            orientation=QuaternionOrientation(quaternion=preview["quaternion"]),
+            max_joint_speed=speed,
+        )
+        move = ActionSequenceMove(
+            goal=goal,
+            at_seconds=max(float(at_seconds), 0.0),
+            max_joint_speed=speed,
+        )
+        result = self._run(self._moving.run_action_sequence([move]))
+        return {
+            "ok": getattr(result.phase, "state", None) == "completed",
+            "phase": result.phase.model_dump(mode="json"),
+        }

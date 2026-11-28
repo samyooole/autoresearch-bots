@@ -47,32 +47,54 @@ The walking skeleton runs end to end. The RUA station starts with a local
 SO-101 profile, the MuJoCo plant supplies the arm, the ball and the cameras,
 the teacher sends a target, and the scorer writes one episode record.
 
-Two teachers exist:
+Four teachers exist:
 
 - `baseline` sends one pose target and waits. It succeeds on a stationary ball.
 - `timed` predicts the intercept, builds a timed action sequence, and submits
   it. It succeeds on a ball moving at 0.05 m/s along the intercept line.
+- `preposition` moves to the pendulum intercept before release and waits for
+  the ball to swing through.
+- `llm` asks DeepSeek for one Python program, runs it in a subprocess, and
+  scores the episode.
 
 The scorer uses the true distance between the ball and the gripper fingers, not
-the tool frame. Success means contact within 5 mm. The tool frame is the midpoint
-between the fingers, so a tool-frame distance understates a real touch.
+the tool frame. Success means contact within 5 mm and the tool within 3 cm of
+the intercept. The tool frame is the midpoint between the fingers, so a
+tool-frame distance understates a real touch.
 
-Setup and run a stationary ball:
+Setup:
 
 ```sh
 uv sync
-./scripts/run_episode.sh
+cp .env.example .env    # then add DEEPSEEK_API_KEY
 ```
 
-Run the timed sequence against a moving ball:
+Run a stationary ball:
 
 ```sh
-BALL_START=0.2,-0.1,0.03 \
-BALL_VELOCITY=0,0.05,0 \
-TEACHER=timed \
-INTERCEPT_Y=0.0 \
 ./scripts/run_episode.sh
 ```
+
+Run the pendulum with the hand-written preposition teacher:
+
+```sh
+LAUNCH=pendulum TEACHER=pendulum ./scripts/run_episode.sh
+```
+
+Run the LLM teacher:
+
+```sh
+uv run python -m autoresearch_bots.teacher.llm_loop --attempts 3
+```
+
+The LLM loop writes each attempt to `artifacts/llm-teacher/<run>/attempt-XX/`.
+It starts a fresh station and plant for each attempt. The first DeepSeek attempt
+succeeded with a finger contact of -8.9 mm and `tool_at_intercept: true`.
+
+The teacher API is `src/autoresearch_bots/teacher/api.py`, and the import a
+program uses is `from rua_teacher import Robot`. The prompt is
+`teacher/prompt.py`. The subprocess runner is `teacher/sandbox.py`.
+`scripts/run_program.sh` starts the station and plant for one program.
 
 The script reads the RUA checkout from `RUA_ROOT`, which defaults to `../rua`.
 It writes the station, plant and teacher logs, and `episode.json`, to a short
@@ -81,25 +103,26 @@ macOS limit.
 
 Known limits of this skeleton:
 
-- The launch is a fixed initial velocity on a low-friction floor. A visible
-  launcher or ramp is not modeled yet.
 - The teacher reads ground-truth ball state from `ball_state.json`. Camera
   perception is not connected yet.
 - The local profile turns off the self-collision guard. RUA reports the folded
   rest pose as a shoulder-to-gripper collision. Turn the guard back on before
   any hardware work.
-- The timed teacher fixes the intercept before it submits. It does not correct
-  during the sequence.
+- The timed and preposition teachers fix the intercept before they submit. They
+  do not correct during the sequence.
+- The LLM sandbox is a timeout and a fixed API, not a security boundary.
+- The pendulum intercept is fixed at the bottom of the swing. It does not vary
+  across attempts yet.
 
 To find a reachable target, run `./scripts/probe.sh`. It starts the station and
 plant, then prints a reachability grid for previews. No motion occurs.
 
 ## Next steps
 
-1. Add a visible, repeatable launcher or ramp. The current launch is a fixed
-   initial velocity.
-2. Add the sandboxed LLM teacher. Keep the same station path and the same
-   scorer.
+1. Run several LLM attempts and compare the programs. Check whether the model
+   improves when it sees the previous result.
+2. Vary the intercept and the release angle so the model must predict the swing
+   instead of hardcoding the bottom point.
 3. Replace the ground-truth ball state with camera perception. The plant
    already serves an overview frame and a wrist frame.
 4. Add the negative control. A fixed pick-and-place shows whether code alone is
@@ -204,16 +227,26 @@ Scorer:
 autoresearch-bots/
   pyproject.toml
   README.md
+  .env.example                   DeepSeek key and endpoint names
   profiles/                      Simulation-only SO-101 profile
-  scripts/                       run_episode.sh and probe.sh
+  scripts/                       run_episode.sh, run_program.sh, probe.sh
+  examples/                      Hand-written teacher programs
+  src/rua_teacher.py             Import shim for model-written programs
   src/autoresearch_bots/
-    config.py                    Paths and defaults
-    sim/                         MuJoCo environment and plant runner
+    config.py                    Paths, defaults and .env loading
+    sim/                         MuJoCo environments and plant runner
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
     scorer/                      Frozen metrics and episode record
-    teacher/                     Baseline, timed sequence and reach probe
+    teacher/api.py               Small synchronous API for a program
+    teacher/baseline.py          One-shot pose teacher
+    teacher/timed_sequence.py    Constant-velocity timed teacher
+    teacher/preposition.py       Pendulum pre-position teacher
+    teacher/prompt.py            DeepSeek prompt
+    teacher/sandbox.py           Subprocess runner
+    teacher/llm_loop.py          Ask, run, score and repeat
+    teacher/probe.py             Reachability grid
   tests/                         Scorer tests
-  artifacts/                     Ignored: rollouts, checkpoints, plots
+  artifacts/                     Ignored: LLM attempts and traces
 ```
 
 Keep the large artifacts out of Git. Keep the scorer in its own package with a
@@ -233,8 +266,10 @@ version string. Record the version with every episode.
 
 ## Experiments
 
-E1. Teacher quality. Compare a hand-written controller, an LLM code-mode
-controller and a scripted oracle with ground truth.
+E1. Teacher quality. Compare the hand-written preposition teacher and the LLM
+teacher on the same pendulum. The first DeepSeek attempt succeeded on the first
+try, so the next comparison needs a harder intercept or release angle to show a
+difference.
 
 E2. Distillation. Compare behavior cloning and DAgger. Vary the rollout count.
 
@@ -283,11 +318,13 @@ code was enough is a valid outcome.
 
 ## Open decisions
 
-1. Choose the launcher geometry: a ramp, a pendulum or a prescribed velocity.
+1. How to vary the intercept and the release angle so the model must predict
+   the swing instead of hardcoding the bottom point.
 2. Choose the camera pipeline and the ball detector.
 3. Choose the student architecture: a small camera policy, a perception module
    plus a planner, or a vision-language model.
-4. Run the teacher in a subprocess sandbox or in process with a timeout.
+4. Choose the LLM attempt count and the token budget. DeepSeek used most of a
+   16k output budget on reasoning in the first attempt.
 5. Choose the first hardware milestone and the safety protocol.
 
 ## Dependencies

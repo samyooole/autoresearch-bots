@@ -2,6 +2,11 @@
 
 The station owns the arm and the control loop. This process supplies physics,
 cameras and the ball, and writes the episode record that the teacher reads.
+
+Two launches are supported:
+
+- ``static``: a free ball with a prescribed start position and velocity.
+- ``pendulum``: a ball on a light rod, held at a release angle and then freed.
 """
 
 from __future__ import annotations
@@ -20,9 +25,13 @@ from ..config import (
     BALL_STATE_FILE,
     BALL_VELOCITY_M_S,
     CONTACT_TOLERANCE_M,
-    ENVIRONMENT_XML,
+    ENVIRONMENT_PENDULUM_XML,
+    ENVIRONMENT_STATIC_XML,
     EPISODE_FILE,
     EPISODE_SECONDS,
+    PENDULUM_INTERCEPT_M,
+    PENDULUM_RELEASE_ANGLE_RADIANS,
+    PENDULUM_RELEASE_DELAY_S,
 )
 from ..scorer.episode import EpisodeSpec, InterceptionScorer
 from ._rua_fixture.arm_config import load_station_arms
@@ -48,6 +57,16 @@ def _parse_vector(text: str, length: int) -> tuple[float, ...]:
     return values
 
 
+def _vector(values: np.ndarray) -> tuple[float, float, float]:
+    return (float(values[0]), float(values[1]), float(values[2]))
+
+
+def _write_json(path: Path, payload: dict[str, object]) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2))
+    temporary.replace(path)
+
+
 def _ball_addresses(model: mujoco.MjModel) -> tuple[int, int]:
     joint = model.joint("ball_free")
     return int(joint.qposadr[0]), int(joint.dofadr[0])
@@ -65,25 +84,25 @@ def _place_ball(
     mujoco.mj_forward(model, data)
 
 
-def _vector(values: np.ndarray) -> tuple[float, float, float]:
-    return (float(values[0]), float(values[1]), float(values[2]))
-
-
-def _write_json(path: Path, payload: dict[str, object]) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2))
-    temporary.replace(path)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket-directory", type=Path, required=True)
     parser.add_argument("--episode-directory", type=Path, required=True)
     parser.add_argument("--duration-seconds", type=float, default=EPISODE_SECONDS)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--launch", choices=("static", "pendulum"), default="static")
     parser.add_argument("--ball-start", default=",".join(map(str, BALL_START_M)))
     parser.add_argument("--ball-velocity", default=",".join(map(str, BALL_VELOCITY_M_S)))
+    parser.add_argument("--release-delay", type=float, default=PENDULUM_RELEASE_DELAY_S)
+    parser.add_argument(
+        "--release-angle", type=float, default=PENDULUM_RELEASE_ANGLE_RADIANS
+    )
     parser.add_argument("--contact-tolerance", type=float, default=CONTACT_TOLERANCE_M)
+    parser.add_argument(
+        "--intercept",
+        default=None,
+        help="x,y,z that the tool must occupy at contact; defaults to the pendulum bottom.",
+    )
     parser.add_argument("--viewer", action="store_true")
     arguments = parser.parse_args()
 
@@ -91,16 +110,15 @@ def main() -> None:
     np.random.seed(arguments.seed)
 
     arguments.episode_directory.mkdir(parents=True, exist_ok=True)
-    ball_start = _parse_vector(arguments.ball_start, 3)
-    ball_velocity = _parse_vector(arguments.ball_velocity, 3)
-    ball_start = (ball_start[0], ball_start[1], max(ball_start[2], BALL_RADIUS_M))
-
     configs = load_station_arms(arguments.socket_directory)
-    settings = MujocoSettings(environment=ENVIRONMENT_XML)
+    environment = (
+        ENVIRONMENT_PENDULUM_XML
+        if arguments.launch == "pendulum"
+        else ENVIRONMENT_STATIC_XML
+    )
+    settings = MujocoSettings(environment=environment)
     model, data = build_scene(configs, settings)
-    _place_ball(model, data, ball_start, ball_velocity)
 
-    ball_qpos, ball_qvel = _ball_addresses(model)
     ball_geom = int(model.geom("ball_geom").id)
     arm, config = next(iter(configs.items()))
     mesh_ids = {model.mesh(index).name: index for index in range(model.nmesh)}
@@ -121,6 +139,39 @@ def main() -> None:
     ]
     tool_body = int(model.body(scene_name(arm, config.tool_link)).id)
 
+    ball_body: int | None = None
+    ball_qpos: int | None = None
+    ball_qvel: int | None = None
+    hinge_qpos: int | None = None
+    hinge_dof: int | None = None
+    pendulum_pivot: tuple[float, float, float] | None = None
+
+    if arguments.launch == "static":
+        ball_start = _parse_vector(arguments.ball_start, 3)
+        ball_velocity = _parse_vector(arguments.ball_velocity, 3)
+        ball_start = (ball_start[0], ball_start[1], max(ball_start[2], BALL_RADIUS_M))
+        _place_ball(model, data, ball_start, ball_velocity)
+        ball_qpos, ball_qvel = _ball_addresses(model)
+    else:
+        hinge = model.joint("pendulum_hinge")
+        hinge_qpos = int(hinge.qposadr[0])
+        hinge_dof = int(hinge.dofadr[0])
+        ball_body = int(model.body("pendulum_ball").id)
+        pendulum_body = int(model.body("pendulum").id)
+        pendulum_pivot = _vector(data.xpos[pendulum_body])
+        data.qpos[hinge_qpos] = arguments.release_angle
+        data.qvel[hinge_dof] = 0.0
+        mujoco.mj_kinematics(model, data)
+        ball_start = _vector(data.xpos[ball_body])
+        ball_velocity = (0.0, 0.0, 0.0)
+
+    if arguments.intercept is not None:
+        intercept = _parse_vector(arguments.intercept, 3)
+    elif arguments.launch == "pendulum":
+        intercept = PENDULUM_INTERCEPT_M
+    else:
+        intercept = None
+
     spec = EpisodeSpec(
         seed=arguments.seed,
         duration_s=arguments.duration_seconds,
@@ -128,6 +179,9 @@ def main() -> None:
         ball_velocity_m_s=ball_velocity,
         ball_radius_m=BALL_RADIUS_M,
         contact_tolerance_m=arguments.contact_tolerance,
+        launch=arguments.launch,
+        release_delay_s=arguments.release_delay,
+        intercept_m=intercept,
     )
     scorer = InterceptionScorer(spec=spec)
     state_path = arguments.episode_directory / BALL_STATE_FILE
@@ -176,10 +230,45 @@ def main() -> None:
         ),
     )
 
+    previous_ball_position: tuple[float, float, float] | None = None
+    previous_time: float | None = None
+
+    def ball_state() -> tuple[tuple[float, float, float], tuple[float, float, float], bool]:
+        nonlocal previous_ball_position, previous_time
+        if arguments.launch == "static":
+            assert ball_qpos is not None and ball_qvel is not None
+            position = _vector(data.qpos[ball_qpos : ball_qpos + 3])
+            velocity = _vector(data.qvel[ball_qvel : ball_qvel + 3])
+            return position, velocity, False
+        assert ball_body is not None and hinge_qpos is not None and hinge_dof is not None
+        held = float(data.time) < arguments.release_delay
+        position = _vector(data.xpos[ball_body])
+        if (
+            held
+            or previous_ball_position is None
+            or previous_time is None
+            or data.time <= previous_time
+        ):
+            velocity = (0.0, 0.0, 0.0)
+        else:
+            dt = float(data.time) - previous_time
+            velocity = tuple(
+                (position[index] - previous_ball_position[index]) / dt
+                for index in range(3)
+            )
+        previous_ball_position = position
+        previous_time = float(data.time)
+        return position, velocity, held
+
     def after_step() -> None:
+        if arguments.launch == "pendulum" and data.time < arguments.release_delay:
+            assert hinge_qpos is not None and hinge_dof is not None
+            data.qpos[hinge_qpos] = arguments.release_angle
+            data.qvel[hinge_dof] = 0.0
+            mujoco.mj_kinematics(model, data)
+
         tool_position = _vector(data.xpos[tool_body])
-        ball_position = _vector(data.qpos[ball_qpos : ball_qpos + 3])
-        ball_velocity_now = _vector(data.qvel[ball_qvel : ball_qvel + 3])
+        ball_position, ball_velocity_now, held = ball_state()
         contact_distance = min(
             (
                 float(mujoco.mj_geomDistance(model, data, ball_geom, finger, 0.1, None))
@@ -194,15 +283,19 @@ def main() -> None:
             state_path,
             {
                 "ready": True,
+                "launch": arguments.launch,
                 "time_s": float(data.time),
                 "ball_position_m": ball_position,
                 "ball_velocity_m_s": ball_velocity_now,
                 "tool_position_m": tool_position,
+                "held": held,
+                "release_delay_s": arguments.release_delay,
+                "release_angle_radians": arguments.release_angle,
+                "pendulum_pivot_m": pendulum_pivot,
             },
         )
         cameras.serve_pending()
 
-    viewer_sync = None
     reason = "duration"
     completed = True
     try:
@@ -216,11 +309,9 @@ def main() -> None:
                         raise RuntimeError("viewer closed")
                     window.sync()
 
-                viewer_sync = sync_window
-
                 def after_step_with_viewer() -> None:
                     after_step()
-                    viewer_sync()
+                    sync_window()
 
                 serve_plants(
                     model,

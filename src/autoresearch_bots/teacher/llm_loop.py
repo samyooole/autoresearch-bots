@@ -1,0 +1,156 @@
+"""Ask DeepSeek to write a teacher program, run it, and keep the best result."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from openai import OpenAI
+
+from ..config import (
+    REPOSITORY_ROOT,
+    deepseek_api_key,
+    deepseek_base_url,
+    deepseek_model_id,
+    load_environment,
+)
+from .prompt import SYSTEM_PROMPT, user_prompt
+
+
+def _extract_program(text: str) -> str:
+    match = re.search(r"```(?:python)?\s*(.*?)```", text, re.DOTALL)
+    return (match.group(1) if match else text).strip()
+
+
+def _read_record(path: Path) -> dict[str, Any] | None:
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def _score(item: dict[str, Any]) -> tuple[int, float]:
+    result = item["result"]
+    contact = result.get("min_contact_distance_m")
+    return (
+        1 if result.get("success") else 0,
+        -(abs(contact) if contact is not None else 1e9),
+    )
+
+
+def _run_program(attempt_directory: Path, timeout_s: float) -> dict[str, Any]:
+    program = attempt_directory / "program.py"
+    command = [
+        str(REPOSITORY_ROOT / "scripts" / "run_program.sh"),
+        "--program",
+        str(program),
+        "--episode-directory",
+        str(attempt_directory),
+    ]
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "LAUNCH": "pendulum",
+            "DURATION_SECONDS": "8",
+            "RELEASE_DELAY": "3.0",
+            "RELEASE_ANGLE": "-0.5",
+        }
+    )
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=REPOSITORY_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+        (attempt_directory / "run.log").write_text(
+            completed.stdout + "\n" + completed.stderr
+        )
+    except subprocess.TimeoutExpired as error:
+        (attempt_directory / "run.log").write_text(
+            (error.stdout or "") + "\n" + (error.stderr or "")
+        )
+    record = _read_record(attempt_directory / "episode.json")
+    return record or {
+        "success": False,
+        "min_contact_distance_m": None,
+        "tool_at_intercept": None,
+        "time_of_min_contact_s": None,
+        "reason": "no episode record",
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--attempts", type=int, default=3)
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--run-timeout", type=float, default=120.0)
+    arguments = parser.parse_args()
+
+    load_environment()
+    model = arguments.model or deepseek_model_id()
+    client = OpenAI(api_key=deepseek_api_key(), base_url=deepseek_base_url())
+
+    run_id = time.strftime("%Y%m%d-%H%M%S")
+    root = REPOSITORY_ROOT / "artifacts" / "llm-teacher" / run_id
+    root.mkdir(parents=True, exist_ok=True)
+    history: list[dict[str, Any]] = []
+    best: dict[str, Any] | None = None
+
+    print(f"model: {model}")
+    print(f"artifacts: {root}")
+
+    for attempt in range(arguments.attempts):
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt(attempt, history)},
+        ]
+        response = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=0.2,
+            max_tokens=16384,
+            reasoning_effort="low",
+        )
+        text = response.choices[0].message.content or ""
+        program = _extract_program(text)
+
+        attempt_directory = root / f"attempt-{attempt:02d}"
+        attempt_directory.mkdir(parents=True, exist_ok=True)
+        (attempt_directory / "model.txt").write_text(text)
+        (attempt_directory / "program.py").write_text(program + "\n")
+
+        print(f"attempt {attempt}: running {attempt_directory.name}")
+        result = _run_program(attempt_directory, arguments.run_timeout)
+        history.append({"attempt": attempt, "program": program, "result": result})
+        print(
+            f"attempt {attempt}: success={result.get('success')} "
+            f"contact={result.get('min_contact_distance_m')} "
+            f"tool_at_intercept={result.get('tool_at_intercept')}"
+        )
+        if best is None or _score(history[-1]) > _score(best):
+            best = history[-1]
+
+    (root / "history.json").write_text(json.dumps(history, indent=2))
+    print("summary:")
+    for item in history:
+        result = item["result"]
+        print(
+            f"  attempt {item['attempt']}: success={result.get('success')} "
+            f"contact={result.get('min_contact_distance_m')}"
+        )
+    if best is not None:
+        print(f"best attempt: {best['attempt']}")
+
+
+if __name__ == "__main__":
+    main()

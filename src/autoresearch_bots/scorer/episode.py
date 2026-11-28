@@ -27,6 +27,10 @@ class EpisodeSpec(BaseModel):
     ball_velocity_m_s: tuple[float, float, float]
     ball_radius_m: float
     contact_tolerance_m: float
+    launch: str = "static"
+    release_delay_s: float = 0.0
+    intercept_m: tuple[float, float, float] | None = None
+    intercept_tolerance_m: float = 0.03
 
 
 class EpisodeRecord(BaseModel):
@@ -39,6 +43,7 @@ class EpisodeRecord(BaseModel):
     time_of_min_contact_s: float | None
     tool_position_at_min_m: tuple[float, float, float] | None
     ball_position_at_min_m: tuple[float, float, float] | None
+    tool_at_intercept: bool | None
     success: bool
     completed: bool
     reason: str
@@ -79,9 +84,16 @@ class InterceptionScorer:
             self._best_ball = ball_position_m
 
     def finish(self, *, reason: str, completed: bool) -> EpisodeRecord:
+        tool_at_intercept: bool | None = None
+        if self.spec.intercept_m is not None and self._best_tool is not None:
+            tool_at_intercept = (
+                _distance(self._best_tool, self.spec.intercept_m)
+                <= self.spec.intercept_tolerance_m
+            )
         success = (
             self._best_contact is not None
             and self._best_contact <= self.spec.contact_tolerance_m
+            and (tool_at_intercept is not False)
         )
         return EpisodeRecord(
             spec=self.spec,
@@ -91,6 +103,7 @@ class InterceptionScorer:
             time_of_min_contact_s=self._best_time,
             tool_position_at_min_m=self._best_tool,
             ball_position_at_min_m=self._best_ball,
+            tool_at_intercept=tool_at_intercept,
             success=success,
             completed=completed,
             reason=reason,

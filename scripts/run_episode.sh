@@ -63,23 +63,37 @@ TEACHER_SPEED="${TEACHER_SPEED:-0.2}"
 TEACHER_LEAD="${TEACHER_LEAD:-0}"
 TEACHER="${TEACHER:-baseline}"
 INTERCEPT_Y="${INTERCEPT_Y:-0.0}"
+LAUNCH="${LAUNCH:-static}"
+RELEASE_DELAY="${RELEASE_DELAY:-3.0}"
+RELEASE_ANGLE="${RELEASE_ANGLE:--0.5}"
+PENDULUM_TARGET="${PENDULUM_TARGET:-0.2,0,0.08}"
 
 uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --socket-directory "$WORK_DIRECTORY" \
     --episode-directory "$EPISODE_DIRECTORY" \
+    --launch "$LAUNCH" \
     --ball-start "$BALL_START" \
     --ball-velocity "$BALL_VELOCITY" \
+    --release-delay "$RELEASE_DELAY" \
+    --release-angle "$RELEASE_ANGLE" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$PLANT_LOG" 2>&1 &
 PLANT_PID=$!
 
-if [[ "$TEACHER" == "timed" ]]; then
-    TEACHER_MODULE=autoresearch_bots.teacher.timed_sequence
-    TEACHER_EXTRA=(--intercept-y "$INTERCEPT_Y")
-else
-    TEACHER_MODULE=autoresearch_bots.teacher.baseline
-    TEACHER_EXTRA=(--lead-seconds "$TEACHER_LEAD")
-fi
+case "$TEACHER" in
+    timed)
+        TEACHER_MODULE=autoresearch_bots.teacher.timed_sequence
+        TEACHER_EXTRA=(--intercept-y "$INTERCEPT_Y")
+        ;;
+    pendulum)
+        TEACHER_MODULE=autoresearch_bots.teacher.preposition
+        TEACHER_EXTRA=(--target "$PENDULUM_TARGET")
+        ;;
+    *)
+        TEACHER_MODULE=autoresearch_bots.teacher.baseline
+        TEACHER_EXTRA=(--lead-seconds "$TEACHER_LEAD")
+        ;;
+esac
 
 uv run --project "$REPOSITORY_ROOT" python -m "$TEACHER_MODULE" \
     --episode-directory "$EPISODE_DIRECTORY" \
