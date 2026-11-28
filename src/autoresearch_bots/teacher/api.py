@@ -27,7 +27,8 @@ from hebbian_rua.client.contract.station_api import (
 )
 from hebbian_rua.client.station_client import WorldPositionMeters
 
-from ..config import BALL_STATE_FILE
+from ..config import BALL_STATE_FILE, CAMERA_CALIBRATION_FILE
+from ..perception.ball import detect_red_ball, pixel_to_world
 
 
 class Robot:
@@ -46,6 +47,7 @@ class Robot:
         self._lease: Any = None
         self._arm: Any = None
         self._moving: Any = None
+        self._previous_estimate: dict[str, Any] | None = None
         self._connect()
 
     def _run(self, awaitable: Any) -> Any:
@@ -83,6 +85,58 @@ class Robot:
         """The plant's published ball and launch state."""
 
         return json.loads((self.episode_directory / BALL_STATE_FILE).read_text())
+
+    def camera(self, name: str = "sim_overview") -> bytes:
+        """One JPEG frame from the station camera."""
+
+        frame = self._run(self._client.camera_jpeg(name))
+        return frame.jpeg
+
+    def task(self) -> dict[str, Any]:
+        """The task state. It does not include the ball's ground truth."""
+
+        state = self.ball()
+        return {
+            "time_s": state.get("time_s"),
+            "held": state.get("held"),
+            "release_delay_s": state.get("release_delay_s"),
+            "release_angle_radians": state.get("release_angle_radians"),
+            "intercept_window_m": state.get("intercept_window_m"),
+            "pendulum_pivot_m": state.get("pendulum_pivot_m"),
+        }
+
+    def estimate(self) -> dict[str, Any]:
+        """Estimate the ball from the overview camera and the known plane."""
+
+        calibration = json.loads(
+            (self.episode_directory / CAMERA_CALIBRATION_FILE).read_text()
+        )
+        jpeg = self.camera(calibration.get("station_camera", "sim_overview"))
+        detected = detect_red_ball(jpeg)
+        if detected is None:
+            return {"ok": False, "reason": "no_ball"}
+        pixel_u, pixel_v, pixels = detected
+        position = pixel_to_world(pixel_u, pixel_v, calibration)
+        time_s = float(self.ball().get("time_s") or 0.0)
+        velocity = [0.0, 0.0, 0.0]
+        if self._previous_estimate is not None:
+            previous = self._previous_estimate
+            dt = time_s - float(previous["time_s"])
+            if dt > 1e-6:
+                velocity = [
+                    (position[index] - float(previous["position"][index])) / dt
+                    for index in range(3)
+                ]
+        estimate = {
+            "ok": True,
+            "position": list(position),
+            "velocity": velocity,
+            "time_s": time_s,
+            "pixel": [pixel_u, pixel_v],
+            "pixels": pixels,
+        }
+        self._previous_estimate = estimate
+        return estimate
 
     def state(self) -> dict[str, Any]:
         """The measured arm state and tool pose."""

@@ -104,6 +104,8 @@ def main() -> None:
     parser.add_argument("--release-angle", type=float, default=None)
     parser.add_argument("--release-delay", type=float, default=None)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-tokens", type=int, default=32768)
+    parser.add_argument("--retries", type=int, default=2)
     parser.add_argument("--run-directory", type=Path, default=None)
     arguments = parser.parse_args()
 
@@ -140,15 +142,26 @@ def main() -> None:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt(attempt, history)},
         ]
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=0.2,
-            max_tokens=16384,
-            reasoning_effort="low",
-        )
-        text = response.choices[0].message.content or ""
-        program = _extract_program(text)
+        text = ""
+        program = ""
+        for retry in range(arguments.retries + 1):
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=0.2,
+                max_tokens=arguments.max_tokens,
+                reasoning_effort="low",
+            )
+            text = response.choices[0].message.content or ""
+            program = _extract_program(text)
+            finish = response.choices[0].finish_reason
+            if program:
+                break
+            print(
+                f"attempt {attempt}: empty response (finish={finish}), "
+                f"retry {retry + 1} of {arguments.retries}",
+                flush=True,
+            )
 
         attempt_directory = root / f"attempt-{attempt:02d}"
         attempt_directory.mkdir(parents=True, exist_ok=True)

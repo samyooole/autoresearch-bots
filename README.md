@@ -114,6 +114,12 @@ program uses is `from rua_teacher import Robot`. The prompt is
 `teacher/prompt.py`. The subprocess runner is `teacher/sandbox.py`.
 `scripts/run_program.sh` starts the station and plant for one program.
 
+The teacher can now use a camera estimate. `robot.task()` returns the window and
+the release state. `robot.estimate()` finds the red ball in the overview frame
+and projects it onto the pendulum plane at `x = 0.2`. At rest the estimate was
+within about 1 mm of the plant's ground truth. `robot.ball()` remains a debug
+view and the prompt forbids it.
+
 The script reads the RUA checkout from `RUA_ROOT`, which defaults to `../rua`.
 It writes the station, plant and teacher logs, and `episode.json`, to a short
 `/tmp/ar-ep-*` directory. The short path keeps the Unix socket path under the
@@ -123,12 +129,16 @@ Known limits of this skeleton:
 
 - The teacher reads ground-truth ball state from `ball_state.json`. Camera
   perception is not connected yet.
-- The local profile turns off the self-collision guard. RUA reports the folded
-  rest pose as a shoulder-to-gripper collision. Turn the guard back on before
-  any hardware work.
+- The local profile turns off the self-collision guard and lowers the surface
+  guard to -0.05 m. RUA reports the folded rest pose as a shoulder-to-gripper
+  collision, and the +y approach dips below the table. Turn both guards back on
+  before any hardware work.
 - The timed and preposition teachers fix the target before they submit. They do
   not correct during the sequence.
 - The LLM sandbox is a timeout and a fixed API, not a security boundary.
+- The perception uses the known pendulum plane, a red ball and the plant's
+  camera calibration. It is a simulation shortcut. Occlusion, lighting and
+  hardware calibration are not handled.
 - The intercept window is fixed around the bottom of the swing. The release
   angle and delay vary, but the window does not vary yet.
 - The arm's fingers are long. A tool pose that is reachable can still block the
@@ -144,8 +154,8 @@ plant, then prints a reachability grid for previews. No motion occurs.
    teacher and the LLM teacher on the same episodes. Report success rates, not
    one episode.
 2. Vary the intercept window as well as the release angle and delay.
-3. Replace the ground-truth ball state with camera perception. The plant
-   already serves an overview frame and a wrist frame.
+3. Run the five-episode comparison again with the camera estimate. The
+   hand-written teacher does not need it, but the LLM teacher now uses it.
 4. Add the negative control at the task level. A fixed pick-and-place shows
    whether code alone is enough.
 5. Add the student. Its observation is the camera and the joint state, not the
@@ -207,7 +217,8 @@ Scene:
 - One SO-101 arm on a table.
 - A pendulum with a 0.2 m rod and a 3 cm ball, pivot at `(0.2, 0, 0.38)`.
 - An intercept window from `y = -0.02` to `y = 0.03` on the swing.
-- An overview camera and a wrist camera.
+- An overview camera at `(0, -0.55, 0.55)` looking at the swing, and a wrist
+  camera.
 - A randomized release angle and release delay.
 
 Teacher program:
@@ -258,6 +269,7 @@ autoresearch-bots/
     config.py                    Paths, defaults and .env loading
     sim/                         MuJoCo environments and plant runner
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
+    perception/                  Red-ball detection and plane projection
     scorer/                      Frozen metrics and episode record
     teacher/api.py               Small synchronous API for a program
     teacher/baseline.py          One-shot pose teacher

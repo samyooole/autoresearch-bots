@@ -11,6 +11,14 @@ Two launches are supported:
 
 from __future__ import annotations
 
+import os
+import sys
+
+# MuJoCo chooses its GL backend on first import. Use the macOS CGL backend for
+# offscreen camera rendering in a headless plant process.
+if sys.platform == "darwin":
+    os.environ.setdefault("MUJOCO_GL", "cgl")
+
 import argparse
 import io
 import json
@@ -24,6 +32,7 @@ from ..config import (
     BALL_START_M,
     BALL_STATE_FILE,
     BALL_VELOCITY_M_S,
+    CAMERA_CALIBRATION_FILE,
     CONTACT_TOLERANCE_M,
     ENVIRONMENT_PENDULUM_XML,
     ENVIRONMENT_STATIC_XML,
@@ -44,7 +53,6 @@ from ._rua_fixture.scene import (
     WRIST_CAMERA_NAME,
     build_scene,
     command_delay_seconds,
-    overview_camera,
     scene_name,
 )
 from ._rua_fixture.settings import MujocoSettings
@@ -196,9 +204,26 @@ def main() -> None:
     trace = trace_path.open("w")
 
     camera_views: dict[str, mujoco.MjvCamera | str] = {
-        "overview": overview_camera(configs),
+        "overview": "overview",
         "wrist": scene_name(arm, WRIST_CAMERA_NAME),
     }
+    overview_camera_id = int(model.camera("overview").id)
+    (arguments.episode_directory / CAMERA_CALIBRATION_FILE).write_text(
+        json.dumps(
+            {
+                "name": "overview",
+                "position_m": [float(value) for value in model.cam_pos[overview_camera_id]],
+                "quaternion_wxyz": [
+                    float(value) for value in model.cam_quat[overview_camera_id]
+                ],
+                "fovy_degrees": float(model.cam_fovy[overview_camera_id]),
+                "width": FRAME_WIDTH,
+                "height": FRAME_HEIGHT,
+                "plane_x_m": 0.2,
+            },
+            indent=2,
+        )
+    )
     renderer: mujoco.Renderer | None = None
 
     def render(camera: str) -> bytes:

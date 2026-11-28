@@ -12,8 +12,9 @@ where the gripper should be and when.
 Task
 A ball hangs from a pendulum. The plant holds the ball at a release angle until
 release_delay seconds, then lets it swing. The ball passes through an intercept
-window on the swing. The window is given in robot.ball()["intercept_window_m"]:
+window on the swing. The window is given in robot.task()["intercept_window_m"]:
   x, y_min, y_max, pivot_m, length_m
+The ball's position comes from the camera: robot.estimate().
 Choose a point in the window:
   x = window["x"]
   y between window["y_min"] and window["y_max"]
@@ -26,15 +27,17 @@ API
 from rua_teacher import Robot
 
 with Robot() as robot:
-    ball = robot.ball()
+    task = robot.task()
+    estimate = robot.estimate()
     state = robot.state()
     reach = robot.preview([0.2, 0.0, 0.18], approach=None)
     result = robot.move([0.2, 0.025, 0.182], at_seconds=0.0, speed=1.0)
 
-robot.ball() returns a dict:
+robot.task() returns a dict:
   time_s, held, release_delay_s, release_angle_radians,
-  pendulum_pivot_m, ball_position_m, ball_velocity_m_s, tool_position_m,
-  intercept_window_m
+  intercept_window_m, pendulum_pivot_m
+robot.estimate() returns a dict:
+  ok, position, velocity, time_s, pixel, pixels
 robot.state() returns a dict:
   mode, joints, gripper_opening, tool
 robot.preview(position, approach=None, jaw_yaw=0.0) returns a dict:
@@ -47,6 +50,8 @@ at_seconds is the earliest arrival time from the start of the move. The station
 may take longer. A result with ok false can still leave the tool close to the
 target, so read the phase and print it. The free approach is the most reachable.
 Use approach only if the free preview is not within tolerance.
+
+Do not use robot.ball(). It is a debug view with the ground-truth ball state.
 
 Rules
 Return exactly one Python program in a python code block.

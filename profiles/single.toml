@@ -3,6 +3,8 @@
 # extended pose than the hardware rest reference. The self-collision guard is
 # off for this fixture because the folded rest pose is reported as a
 # shoulder-to-gripper collision. Re-enable the guard before hardware work.
+# The surface guard is lowered for the +y approach in simulation. Restore it to 0
+# before hardware work.
 extends = ["so101-sim-only-no-real-arm", "so101-soft-gripper-camera-assembly"]
 name = "autoresearch-single"
 self_collision_check = false

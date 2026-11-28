@@ -30,6 +30,7 @@ STATE_WRITE_HZ = 50.0
 
 BALL_STATE_FILE = "ball_state.json"
 EPISODE_FILE = "episode.json"
+CAMERA_CALIBRATION_FILE = "camera_calibration.json"
 
 
 def load_environment() -> None:
