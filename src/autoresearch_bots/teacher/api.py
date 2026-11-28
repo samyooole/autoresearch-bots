@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any, Self
 
@@ -54,11 +55,28 @@ class Robot:
         return self._loop.run_until_complete(awaitable)
 
     def _connect(self) -> None:
-        self._client = self._run(StationClient().__aenter__())
-        arm_name = self._run(self._client.resolve_arm_name(None))
+        deadline = time.monotonic() + 15.0
+        while True:
+            try:
+                self._client = self._run(StationClient().__aenter__())
+                arm_name = self._run(self._client.resolve_arm_name(None))
+                break
+            except Exception:
+                self._client = None
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.2)
         self._arm = self._client.arm(arm_name)
-        self._lease_context = self._client.holding_lease("llm teacher")
-        self._lease = self._run(self._lease_context.__aenter__())
+        deadline = time.monotonic() + 15.0
+        while True:
+            try:
+                self._lease_context = self._client.holding_lease("llm teacher")
+                self._lease = self._run(self._lease_context.__aenter__())
+                break
+            except Exception:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.2)
         self._moving = self._lease.arm(arm_name)
         state = self._run(self._arm.state())
         if state.mode != ArmMode.holding:
@@ -100,9 +118,8 @@ class Robot:
             "time_s": state.get("time_s"),
             "held": state.get("held"),
             "release_delay_s": state.get("release_delay_s"),
-            "release_angle_radians": state.get("release_angle_radians"),
-            "intercept_window_m": state.get("intercept_window_m"),
             "pendulum_pivot_m": state.get("pendulum_pivot_m"),
+            "pendulum_length_m": state.get("pendulum_length_m"),
         }
 
     def estimate(self) -> dict[str, Any]:

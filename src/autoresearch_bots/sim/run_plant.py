@@ -110,14 +110,14 @@ def main() -> None:
     parser.add_argument(
         "--window-min-y",
         type=float,
-        default=-0.02,
-        help="Lower y of the intercept window on the pendulum upswing.",
+        default=None,
+        help="Override the lower y of the intercept window.",
     )
     parser.add_argument(
         "--window-max-y",
         type=float,
-        default=0.03,
-        help="Upper y of the intercept window on the pendulum upswing.",
+        default=None,
+        help="Override the upper y of the intercept window.",
     )
     parser.add_argument("--viewer", action="store_true")
     arguments = parser.parse_args()
@@ -181,11 +181,20 @@ def main() -> None:
         ball_start = _vector(data.xpos[ball_body])
         ball_velocity = (0.0, 0.0, 0.0)
 
-    window = (
-        (arguments.window_min_y, arguments.window_max_y)
-        if arguments.launch == "pendulum"
-        else None
-    )
+    window = None
+    if arguments.launch == "pendulum":
+        if arguments.window_min_y is not None and arguments.window_max_y is not None:
+            window = (arguments.window_min_y, arguments.window_max_y)
+        else:
+            # The ball is released on one side of the pivot and swings down.
+            # The window is a 2.5 cm band just off the bottom on the release
+            # side of the pivot. The teacher must read the side.
+            pivot_y = float(pendulum_pivot[1]) if pendulum_pivot else 0.0
+            window = (
+                (pivot_y - 0.03, pivot_y - 0.005)
+                if arguments.release_angle < 0.0
+                else (pivot_y + 0.005, pivot_y + 0.03)
+            )
     spec = EpisodeSpec(
         seed=arguments.seed,
         duration_s=arguments.duration_seconds,
@@ -338,6 +347,7 @@ def main() -> None:
                 "release_delay_s": arguments.release_delay,
                 "release_angle_radians": arguments.release_angle,
                 "pendulum_pivot_m": pendulum_pivot,
+                "pendulum_length_m": PENDULUM_LENGTH_M,
                 "intercept_window_m": (
                     {
                         "x": pendulum_pivot[0] if pendulum_pivot else PENDULUM_INTERCEPT_M[0],

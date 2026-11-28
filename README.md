@@ -114,9 +114,9 @@ program uses is `from rua_teacher import Robot`. The prompt is
 `teacher/prompt.py`. The subprocess runner is `teacher/sandbox.py`.
 `scripts/run_program.sh` starts the station and plant for one program.
 
-The teacher can now use a camera estimate. `robot.task()` returns the window and
-the release state. `robot.estimate()` finds the red ball in the overview frame
-and projects it onto the pendulum plane at `x = 0.2`. At rest the estimate was
+The teacher can now use a camera estimate. `robot.task()` returns the release
+state and the pendulum geometry. `robot.estimate()` finds the red ball in the
+overview frame and projects it onto the pendulum plane at `x = 0.2`. At rest the estimate was
 within about 1 mm of the plant's ground truth. `robot.ball()` remains a debug
 view and the prompt forbids it.
 
@@ -139,8 +139,9 @@ Known limits of this skeleton:
 - The perception uses the known pendulum plane, a red ball and the plant's
   camera calibration. It is a simulation shortcut. Occlusion, lighting and
   hardware calibration are not handled.
-- The intercept window is fixed around the bottom of the swing. The release
-  angle and delay vary, but the window does not vary yet.
+- The intercept window is a fixed 2.5 cm band just off the bottom. The ball can
+  be released from either side, and the band moves to the release side. The band
+  size and distance from the bottom do not vary yet.
 - The arm's fingers are long. A tool pose that is reachable can still block the
   ball before the window. The current pivot and window avoid that, but a new
   window needs a trace check.
@@ -153,7 +154,7 @@ plant, then prints a reachability grid for previews. No motion occurs.
 1. Run the five-episode comparison. Use the constant program, the hand-written
    teacher and the LLM teacher on the same episodes. Report success rates, not
    one episode.
-2. Vary the intercept window as well as the release angle and delay.
+2. Vary the band size and distance, not only the side.
 3. Run the five-episode comparison again with the camera estimate. The
    hand-written teacher does not need it, but the LLM teacher now uses it.
 4. Add the negative control at the task level. A fixed pick-and-place shows
@@ -216,15 +217,15 @@ Scene:
 
 - One SO-101 arm on a table.
 - A pendulum with a 0.2 m rod and a 3 cm ball, pivot at `(0.2, 0, 0.38)`.
-- An intercept window from `y = -0.02` to `y = 0.03` on the swing.
+- An intercept band just off the bottom on the side where the ball starts.
 - An overview camera at `(0, -0.55, 0.55)` looking at the swing, and a wrist
   camera.
 - A randomized release angle and release delay.
 
 Teacher program:
 
-1. Read the ball state, the window and the joint state.
-2. Choose a point in the window and compute its z on the swing.
+1. Read the camera estimate and the task state.
+2. Choose the ball's side and a point in the band, then compute its z.
 3. Preview the point, then submit a timed move.
 4. Wait for the ball to pass.
 
@@ -237,7 +238,7 @@ Student input and output:
 Scorer:
 
 - Success when the ball is within 5 mm of the gripper fingers and inside the
-  window.
+  band.
 - Record the closest contact, the time of contact and the tool position.
 - Fail on a protective stop or a lost ball.
 

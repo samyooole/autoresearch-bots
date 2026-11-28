@@ -64,7 +64,7 @@ def _run_program(
     environment.update(
         {
             "LAUNCH": "pendulum",
-            "DURATION_SECONDS": "8",
+            "DURATION_SECONDS": "12",
             "RELEASE_DELAY": f"{release_delay}",
             "RELEASE_ANGLE": f"{release_angle}",
         }
@@ -131,7 +131,7 @@ def main() -> None:
         release_angle = (
             arguments.release_angle
             if arguments.release_angle is not None
-            else rng.uniform(-0.6, -0.45)
+            else rng.choice([-1.0, 1.0]) * rng.uniform(0.45, 0.6)
         )
         release_delay = (
             arguments.release_delay

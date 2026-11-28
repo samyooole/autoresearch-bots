@@ -59,7 +59,7 @@ fi
 
 BALL_START="${BALL_START:-0.2,0,0.03}"
 BALL_VELOCITY="${BALL_VELOCITY:-0,0,0}"
-DURATION_SECONDS="${DURATION_SECONDS:-10}"
+DURATION_SECONDS="${DURATION_SECONDS:-12}"
 TEACHER_SPEED="${TEACHER_SPEED:-0.2}"
 TEACHER_LEAD="${TEACHER_LEAD:-0}"
 TEACHER="${TEACHER:-baseline}"
@@ -68,8 +68,6 @@ LAUNCH="${LAUNCH:-static}"
 RELEASE_DELAY="${RELEASE_DELAY:-3.0}"
 RELEASE_ANGLE="${RELEASE_ANGLE:--0.5}"
 PENDULUM_TARGET="${PENDULUM_TARGET:-}"
-WINDOW_MIN_Y="${WINDOW_MIN_Y:--0.02}"
-WINDOW_MAX_Y="${WINDOW_MAX_Y:-0.03}"
 
 uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --socket-directory "$WORK_DIRECTORY" \
@@ -79,8 +77,6 @@ uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --ball-velocity "$BALL_VELOCITY" \
     --release-delay "$RELEASE_DELAY" \
     --release-angle "$RELEASE_ANGLE" \
-    --window-min-y "$WINDOW_MIN_Y" \
-    --window-max-y "$WINDOW_MAX_Y" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$PLANT_LOG" 2>&1 &
 PLANT_PID=$!

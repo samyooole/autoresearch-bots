@@ -11,17 +11,18 @@ where the gripper should be and when.
 
 Task
 A ball hangs from a pendulum. The plant holds the ball at a release angle until
-release_delay seconds, then lets it swing. The ball passes through an intercept
-window on the swing. The window is given in robot.task()["intercept_window_m"]:
-  x, y_min, y_max, pivot_m, length_m
-The ball's position comes from the camera: robot.estimate().
+release_delay seconds, then lets it swing down toward the bottom. The ball can
+be released from either side of the pivot. The intercept window is a 2.5 cm
+band just off the bottom, on the side of the pivot where the ball is now. Read
+that side from robot.estimate() and the pivot from robot.task(). The camera is
+the only source of the ball's position.
 Choose a point in the window:
   x = window["x"]
   y between window["y_min"] and window["y_max"]
   z = pivot_m[2] - sqrt(length_m**2 - (y - pivot_m[1])**2)
-Move the gripper there. Success is finger contact within 5 mm while the ball is
-inside the window. The arm takes 1 to 2 seconds to move, so arrive before the
-ball does.
+Move the gripper to that point. Success is finger contact within 5 mm while the
+ball is inside the 2.5 cm band on the ball's side. The arm takes 1 to 2 seconds to move, so arrive
+before the ball does.
 
 API
 from rua_teacher import Robot
@@ -29,13 +30,16 @@ from rua_teacher import Robot
 with Robot() as robot:
     task = robot.task()
     estimate = robot.estimate()
-    state = robot.state()
-    reach = robot.preview([0.2, 0.0, 0.18], approach=None)
-    result = robot.move([0.2, 0.025, 0.182], at_seconds=0.0, speed=1.0)
+    pivot = task["pendulum_pivot_m"]
+    side = 1.0 if estimate["position"][1] > pivot[1] else -1.0
+    y = pivot[1] + side * 0.0175
+    length = task["pendulum_length_m"]
+    z = pivot[2] - (length**2 - (y - pivot[1])**2) ** 0.5
+    reach = robot.preview([pivot[0], y, z], approach=None)
+    result = robot.move([pivot[0], y, z], at_seconds=0.0, speed=1.0)
 
 robot.task() returns a dict:
-  time_s, held, release_delay_s, release_angle_radians,
-  intercept_window_m, pendulum_pivot_m
+  time_s, held, release_delay_s, pendulum_pivot_m, pendulum_length_m
 robot.estimate() returns a dict:
   ok, position, velocity, time_s, pixel, pixels
 robot.state() returns a dict:

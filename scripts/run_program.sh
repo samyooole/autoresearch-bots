@@ -11,10 +11,8 @@ EPISODE_DIRECTORY=""
 LAUNCH="${LAUNCH:-pendulum}"
 RELEASE_DELAY="${RELEASE_DELAY:-3.0}"
 RELEASE_ANGLE="${RELEASE_ANGLE:--0.5}"
-DURATION_SECONDS="${DURATION_SECONDS:-8}"
+DURATION_SECONDS="${DURATION_SECONDS:-12}"
 PROGRAM_TIMEOUT="${PROGRAM_TIMEOUT:-60}"
-WINDOW_MIN_Y="${WINDOW_MIN_Y:--0.02}"
-WINDOW_MAX_Y="${WINDOW_MAX_Y:-0.03}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -67,8 +65,6 @@ uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_plant \
     --launch "$LAUNCH" \
     --release-delay "$RELEASE_DELAY" \
     --release-angle "$RELEASE_ANGLE" \
-    --window-min-y "$WINDOW_MIN_Y" \
-    --window-max-y "$WINDOW_MAX_Y" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$PLANT_LOG" 2>&1 &
 PLANT_PID=$!

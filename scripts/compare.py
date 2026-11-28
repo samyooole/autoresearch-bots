@@ -13,10 +13,8 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 
 EPISODES = [
     ("e0", -0.50, 2.0),
-    ("e1", -0.55, 2.4),
+    ("e1", 0.50, 2.4),
     ("e2", -0.60, 2.8),
-    ("e3", -0.45, 1.8),
-    ("e4", -0.58, 3.0),
 ]
 
 
@@ -81,7 +79,7 @@ def main() -> None:
                 {
                     "RELEASE_ANGLE": str(angle),
                     "RELEASE_DELAY": str(delay),
-                    "DURATION_SECONDS": "8",
+                    "DURATION_SECONDS": "12",
                 }
             ),
         )
@@ -102,7 +100,7 @@ def main() -> None:
                     "TEACHER": "pendulum",
                     "RELEASE_ANGLE": str(angle),
                     "RELEASE_DELAY": str(delay),
-                    "DURATION_SECONDS": "8",
+                    "DURATION_SECONDS": "12",
                     "EPISODE_DIRECTORY": str(preposition_directory),
                 }
             ),
