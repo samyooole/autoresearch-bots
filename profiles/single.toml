@@ -1,0 +1,12 @@
+# Simulation-only profile for the interception spike.
+# It extends RUA's single-arm SO-101 fixture and starts the arm in a more
+# extended pose than the hardware rest reference. The self-collision guard is
+# off for this fixture because the folded rest pose is reported as a
+# shoulder-to-gripper collision. Re-enable the guard before hardware work.
+extends = ["so101-sim-only-no-real-arm", "so101-soft-gripper-camera-assembly"]
+name = "autoresearch-single"
+self_collision_check = false
+
+[rest_reference]
+joint_positions_radians = [0.0, -1.0, 1.0, 0.5, 0.0]
+joint_tolerances_radians = [0.15, 0.10, 0.10, 0.10, 6.3]
