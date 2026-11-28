@@ -108,6 +108,12 @@ def main() -> None:
     )
     parser.add_argument("--contact-tolerance", type=float, default=CONTACT_TOLERANCE_M)
     parser.add_argument(
+        "--release-after-file",
+        type=Path,
+        default=None,
+        help="For the pendulum, hold until this file exists, then wait release_delay.",
+    )
+    parser.add_argument(
         "--window-min-y",
         type=float,
         default=None,
@@ -120,6 +126,16 @@ def main() -> None:
         help="Override the upper y of the intercept window.",
     )
     parser.add_argument("--viewer", action="store_true")
+    parser.add_argument(
+        "--no-cameras",
+        action="store_true",
+        help="Do not start the camera server. Use with --viewer to avoid two GL contexts.",
+    )
+    parser.add_argument(
+        "--record-frames",
+        action="store_true",
+        help="Write overview and wrist JPEGs to <episode>/frames at 10 Hz.",
+    )
     arguments = parser.parse_args()
 
     random.seed(arguments.seed)
@@ -246,9 +262,19 @@ def main() -> None:
         Image.fromarray(renderer.render()).save(encoded, format="JPEG", quality=85)
         return encoded.getvalue()
 
-    cameras = CameraServer(
-        arguments.socket_directory / CAMERA_SOCKET_NAME, sorted(camera_views), render
-    )
+    frame_directory = arguments.episode_directory / "frames"
+    if arguments.record_frames:
+        frame_directory.mkdir(parents=True, exist_ok=True)
+    frame_index = 0
+    next_frame_time = 0.0
+
+    cameras: CameraServer | None = None
+    if not arguments.no_cameras:
+        cameras = CameraServer(
+            arguments.socket_directory / CAMERA_SOCKET_NAME,
+            sorted(camera_views),
+            render,
+        )
 
     arms: dict[str, PlantArm] = {}
     scene_joints = [scene_name(arm, name) for name in config.station.joint_names]
@@ -274,6 +300,19 @@ def main() -> None:
 
     previous_ball_position: tuple[float, float, float] | None = None
     previous_time: float | None = None
+    release_trigger_time: float | None = None
+
+    def pendulum_held() -> bool:
+        nonlocal release_trigger_time
+        if arguments.launch != "pendulum":
+            return False
+        if arguments.release_after_file is None:
+            return float(data.time) < arguments.release_delay
+        if not arguments.release_after_file.exists():
+            return True
+        if release_trigger_time is None:
+            release_trigger_time = float(data.time)
+        return (float(data.time) - release_trigger_time) < arguments.release_delay
 
     def ball_state() -> tuple[tuple[float, float, float], tuple[float, float, float], bool]:
         nonlocal previous_ball_position, previous_time
@@ -283,7 +322,7 @@ def main() -> None:
             velocity = _vector(data.qvel[ball_qvel : ball_qvel + 3])
             return position, velocity, False
         assert ball_body is not None and hinge_qpos is not None and hinge_dof is not None
-        held = float(data.time) < arguments.release_delay
+        held = pendulum_held()
         position = _vector(data.xpos[ball_body])
         if (
             held
@@ -302,8 +341,20 @@ def main() -> None:
         previous_time = float(data.time)
         return position, velocity, held
 
+    def record_frames() -> None:
+        nonlocal frame_index, next_frame_time
+        if not arguments.record_frames:
+            return
+        if float(data.time) < next_frame_time:
+            return
+        next_frame_time = float(data.time) + 0.1
+        for camera in ("overview", "wrist"):
+            image = render(camera)
+            (frame_directory / f"{camera}-{frame_index:05d}.jpg").write_bytes(image)
+        frame_index += 1
+
     def after_step() -> None:
-        if arguments.launch == "pendulum" and data.time < arguments.release_delay:
+        if pendulum_held():
             assert hinge_qpos is not None and hinge_dof is not None
             data.qpos[hinge_qpos] = arguments.release_angle
             data.qvel[hinge_dof] = 0.0
@@ -361,7 +412,9 @@ def main() -> None:
                 ),
             },
         )
-        cameras.serve_pending()
+        if cameras is not None:
+            cameras.serve_pending()
+        record_frames()
 
     reason = "duration"
     completed = True
@@ -402,7 +455,8 @@ def main() -> None:
         completed = False
     finally:
         trace.close()
-        cameras.close()
+        if cameras is not None:
+            cameras.close()
         if renderer is not None:
             renderer.close()
         record = scorer.finish(reason=reason, completed=completed)

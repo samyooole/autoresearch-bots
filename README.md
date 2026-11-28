@@ -166,10 +166,11 @@ hand-written teacher over 12 episodes and writes
 `artifacts/student/dataset.jsonl`. The label is the teacher's commanded target,
 not the pose where the fingers happened to meet the ball.
 
-`student/features.py` builds a 24-value feature vector. `student/train.py` fits
-a small MLP with two 32-unit layers to predict the in-plane target `(y, z)`, and
-saves `student.joblib` and `metadata.json`. `examples/student_program.py` loads
-the model, reads the same observation, predicts the target, takes `x` from the
+`student/features.py` builds a 6-value geometry vector: the ball relative to the
+pivot, the side, the pivot and the rod length. `student/train.py` fits a small
+MLP with two 32-unit layers to predict the in-plane target `(y, z)`, and saves
+`student.joblib` and `metadata.json`. `examples/student_program.py` loads the
+model, reads the same observation, predicts the target, takes `x` from the
 pendulum plane, and calls the same move path.
 
 ```sh
@@ -180,17 +181,42 @@ uv run python scripts/evaluate_student.py
 
 The first student predicts one target pose and uses the free approach.
 
-The first run collected 12 episodes, all successful. The model learns the
-in-plane target `(y, z)` and takes `x` from the pendulum plane. On the three
-test rows the RMSE was 1.6 cm, with 2.2 cm on y and 0.08 cm on z. On four
-held-out episodes, two per side, the student succeeded 4/4. Contact distances
-were -7.1 mm to -9.9 mm.
-
-The positive side succeeded with the free approach. The teacher's search
-distilled into a single target, which is the result the pipeline needed.
+The first run collected 12 episodes, all successful. The compact model learns
+the in-plane target `(y, z)` and takes `x` from the pendulum plane. On the
+three test rows the RMSE was 5.3 mm, with 7.4 mm on y and 0.6 mm on z. On four
+held-out episodes the student succeeded 3/4. The failed episode was a positive
+release where the predicted target was inside the band but the single free-
+approach move stopped short.
 
 The held-out set is small and close to the training distribution. Treat the
 result as a pipeline check, not a generalization claim.
+
+## Watch the student in the RUA viewer
+
+The RUA web viewer is another station client, so it needs no integration. One
+script starts the station, the viewer, the plant and the student:
+
+```sh
+./scripts/run_student_viewer.sh
+```
+
+It starts the plant first, so the arm state and camera snapshots are live in
+the viewer before you press Enter. The ball stays held until the student has
+moved and the script releases it. Then it opens
+`http://127.0.0.1:8793/viewer/`, waits for you to press Enter, and runs the
+student. The default is a negative release, which the single-target student
+handles. Use `RELEASE_ANGLE=0.5` to watch the positive side, where the free
+approach can stop short.
+
+The RUA viewer's 3D scene only draws the robot model. The plant's ball is not
+part of the station state, so use the Cameras section for the overview frame
+that shows the ball. For a 3D view of the ball, run with `PLANT_VIEWER=1`. That
+opens the MuJoCo window with the ball, the arm and the table. The MuJoCo window
+and the browser camera previews both use GL, so use the MuJoCo window when the
+camera panel is enough.
+
+The viewer needs the RUA build. The checkout already has `dist/viewer`. If the
+viewer page does not load, run `pnpm --dir ../rua build` once.
 
 ## Next steps
 
@@ -290,6 +316,21 @@ Scorer:
 - Record the closest contact, the time of contact and the tool position.
 - Fail on a protective stop or a lost ball.
 
+## Second task: push
+
+The push task exists to force a multi-step action on the same arm and station.
+A 4 cm block starts at `(0.2, 0, 0.02)`. The target is `(0.2, 0.06, 0.02)`, with
+a 1.5 cm tolerance. The teacher program approaches behind the block, pushes
+slowly through it, and retreats. That is three poses, not one.
+
+```sh
+./scripts/run_push.sh
+```
+
+The hand-written teacher succeeds. The block finishes at `y = 0.0723`, 1.3 cm
+from the target. The teacher uses the plant's ground-truth block state. The
+student pipeline for the push task is the next step.
+
 ## Constraints
 
 1. Do not give the student the ball's ground truth. Its observation must be
@@ -311,15 +352,15 @@ autoresearch-bots/
   README.md
   .env.example                   DeepSeek key and endpoint names
   profiles/                      Simulation-only SO-101 profile
-  scripts/                       Episode runners, probe, compare, collect, evaluate
+  scripts/                       Runners, probe, compare, collect, evaluate, viewer, push
   examples/                      Teacher programs and the student program
   src/rua_teacher.py             Import shim for model-written programs
   src/autoresearch_bots/
     config.py                    Paths, defaults and .env loading
-    sim/                         MuJoCo environments and plant runner
+    sim/                         MuJoCo environments, pendulum and push plants
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
     perception/                  Red-ball detection and plane projection
-    scorer/                      Frozen metrics and episode record
+    scorer/                      Frozen metrics: pendulum contact and push distance
     student/                     Dataset features and MLP training
     teacher/api.py               Small synchronous API for a program
     teacher/baseline.py          One-shot pose teacher

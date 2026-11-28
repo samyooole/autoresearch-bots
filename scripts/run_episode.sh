@@ -19,8 +19,10 @@ TEACHER_LOG="$EPISODE_DIRECTORY/teacher.log"
 
 cleanup() {
     if [[ -n "${STATION_PID:-}" ]]; then
+        pkill -P "$STATION_PID" 2>/dev/null || true
         kill "$STATION_PID" 2>/dev/null || true
         wait "$STATION_PID" 2>/dev/null || true
+        pkill -f "$WORK_DIRECTORY" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT

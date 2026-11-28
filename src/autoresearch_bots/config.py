@@ -11,6 +11,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = PACKAGE_ROOT.parents[1]
 ENVIRONMENT_STATIC_XML = PACKAGE_ROOT / "sim" / "environment.xml"
 ENVIRONMENT_PENDULUM_XML = PACKAGE_ROOT / "sim" / "environment_pendulum.xml"
+ENVIRONMENT_PUSH_XML = PACKAGE_ROOT / "sim" / "environment_push.xml"
 
 # The RUA checkout supplies the SO-101 assets and the pinned MuJoCo model.
 RUA_ROOT = Path(os.environ.get("RUA_ROOT", REPOSITORY_ROOT.parent / "rua")).resolve()
@@ -25,6 +26,9 @@ PENDULUM_RELEASE_DELAY_S = 3.0
 PENDULUM_RELEASE_ANGLE_RADIANS = -0.5
 PENDULUM_INTERCEPT_M = (0.2, 0.0, 0.18)
 PENDULUM_LENGTH_M = 0.2
+PUSH_TARGET_M = (0.2, 0.06, 0.02)
+PUSH_TOLERANCE_M = 0.015
+PUSH_DURATION_S = 12.0
 CONTACT_TOLERANCE_M = 0.005
 STATE_WRITE_HZ = 50.0
 

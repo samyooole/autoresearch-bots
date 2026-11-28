@@ -130,6 +130,13 @@ class Robot:
         )
         return observation
 
+    def scene(self) -> dict[str, Any]:
+        """The push task's plant state. Ground truth for a teacher program."""
+
+        return json.loads(
+            (self.episode_directory / "scene_state.json").read_text()
+        )
+
     def task(self) -> dict[str, Any]:
         """The task state. It does not include the ball's ground truth."""
 
@@ -145,6 +152,22 @@ class Robot:
     def estimate(self) -> dict[str, Any]:
         """Estimate the ball from the overview camera and the known plane."""
 
+        if os.environ.get("AUTORESEARCH_BALL_SOURCE") == "truth":
+            state = self.ball()
+            position = state.get("ball_position_m")
+            if not isinstance(position, list):
+                return {"ok": False, "reason": "no_ball"}
+            return {
+                "ok": True,
+                "position": [float(value) for value in position],
+                "velocity": [
+                    float(value) for value in state.get("ball_velocity_m_s", [0, 0, 0])
+                ],
+                "time_s": float(state.get("time_s") or 0.0),
+                "pixel": None,
+                "pixels": 0,
+                "source": "truth",
+            }
         calibration = json.loads(
             (self.episode_directory / CAMERA_CALIBRATION_FILE).read_text()
         )
