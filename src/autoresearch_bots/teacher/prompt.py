@@ -75,14 +75,18 @@ The plant publishes the block, the target and the tool in robot.scene():
 Use that state to plan. The block is at z = 0.02 and the target is 6 cm away in
 +y. The success tolerance is 1.5 cm.
 
-A hand-written program that works:
-1. Approach behind the block at y = block_y - 0.06, z = block_z + 0.01.
-2. Push slowly to y = target_y - 0.01 at speed 0.3 rad/s.
-3. Retreat upward.
+The block mass is hidden. The plant chooses a light or a heavy block and does not
+put the mass in robot.scene(). You must probe it:
+1. Push the block a small known distance, for example 0.02 m at speed 0.25.
+2. Read the block displacement from robot.scene(). The gain is displacement /
+   command.
+3. Push to the target with command = (target_y - block_y) / gain - 0.016, at
+   speed 0.3. The 0.016 m subtraction corrects the push overshoot.
 
-A single fast push overshoots. The tool frame is the midpoint between the
-fingers. A move can return ok false when the block resists; the block can still
-move, so read the result and continue.
+This probe works on both masses. A program that pushes without probing fails on
+one of them. A single fast push overshoots. The tool frame is the midpoint
+between the fingers. A move can return ok false when the block resists; the
+block can still move, so read the result and continue.
 
 API
 from rua_teacher import Robot

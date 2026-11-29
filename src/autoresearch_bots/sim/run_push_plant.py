@@ -58,6 +58,9 @@ def main() -> None:
     parser.add_argument("--target", default=",".join(map(str, PUSH_TARGET_M)))
     parser.add_argument("--tolerance", type=float, default=PUSH_TOLERANCE_M)
     parser.add_argument("--record-frames", action="store_true")
+    parser.add_argument(
+        "--hidden-mass", choices=("light", "heavy", "random"), default="random"
+    )
     arguments = parser.parse_args()
 
     random.seed(arguments.seed)
@@ -67,6 +70,14 @@ def main() -> None:
     model, data = build_scene(configs, settings)
 
     arm, config = next(iter(configs.items()))
+    block_mass = (
+        random.choice((0.02, 0.04))
+        if arguments.hidden_mass == "random"
+        else {"light": 0.02, "heavy": 0.04}[arguments.hidden_mass]
+    )
+    block_id = int(model.body("block").id)
+    model.body_mass[block_id] = block_mass
+    model.body_inertia[block_id] = [block_mass * 0.04**2 / 6.0] * 3
     block_joint = model.joint("block_free")
     block_qpos = int(block_joint.qposadr[0])
     block_qvel = int(block_joint.dofadr[0])
@@ -88,6 +99,7 @@ def main() -> None:
         start_block_m=start_block,
         target_m=target,
         tolerance_m=arguments.tolerance,
+        hidden_mass_kg=block_mass,
     )
     scorer = PushScorer(spec=spec)
     state_path = arguments.episode_directory / "scene_state.json"

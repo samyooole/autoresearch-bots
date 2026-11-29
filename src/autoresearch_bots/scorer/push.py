@@ -16,6 +16,7 @@ class PushSpec(BaseModel):
     start_block_m: tuple[float, float, float]
     target_m: tuple[float, float, float]
     tolerance_m: float
+    hidden_mass_kg: float = 0.03
 
 
 class PushRecord(BaseModel):

@@ -9,7 +9,9 @@ export RUA_ROOT
 WORK_DIRECTORY="$(mktemp -d /tmp/ar-st-XXXXXX)"
 EPISODE_DIRECTORY="$(mktemp -d /tmp/ar-push-XXXXXX)"
 DURATION_SECONDS="${DURATION_SECONDS:-12}"
+PROGRAM="${PROGRAM:-$REPOSITORY_ROOT/examples/push_teacher.py}"
 BLOCK_START="${BLOCK_START:-0.2,0,0.02}"
+HIDDEN_MASS="${HIDDEN_MASS:-random}"
 TARGET="${TARGET:-0.2,0.06,0.02}"
 
 cleanup() {
@@ -44,6 +46,7 @@ uv run --project "$REPOSITORY_ROOT" python -m autoresearch_bots.sim.run_push_pla
     --socket-directory "$WORK_DIRECTORY" \
     --episode-directory "$EPISODE_DIRECTORY" \
     --block-start "$BLOCK_START" \
+    --hidden-mass "$HIDDEN_MASS" \
     --target "$TARGET" \
     --duration-seconds "$DURATION_SECONDS" \
     >"$EPISODE_DIRECTORY/plant.log" 2>&1 &
@@ -58,7 +61,7 @@ env PYTHONPATH="$REPOSITORY_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
     AUTORESEARCH_EPISODE_DIR="$EPISODE_DIRECTORY" \
     HEBBIAN_STATION_URL="http://127.0.0.1:8792" \
     uv run --project "$REPOSITORY_ROOT" python \
-    "$REPOSITORY_ROOT/examples/push_teacher.py" \
+    "$PROGRAM" \
     >"$EPISODE_DIRECTORY/teacher.log" 2>&1 || true
 
 wait "$PLANT_PID" 2>/dev/null || true

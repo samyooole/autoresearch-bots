@@ -362,6 +362,30 @@ The useful decomposition is to script the skills and learn the decision. The
 teacher loop improvement is the main result: per-episode feedback made the
 program much more accurate.
 
+## Gapped task: hidden mass
+
+The push task now has a hidden variable. The plant sets the block mass to 0.02 kg
+or 0.04 kg and does not put the mass in `robot.scene()`. The robot must find it
+out.
+
+A probe pushes the block 2 cm at speed 0.25. The block displacement gives the
+push gain. The final command is `(target_y - block_y) / gain - 0.016`, where the
+0.016 m subtraction corrects the overshoot.
+
+- The hand-written probe teacher passes the light block at 1.44 cm and the heavy
+  block at 1.37 cm.
+- The LLM teacher probed too. Attempt 0 passed 3/3 at 0.86 cm. Attempt 1 passed
+  3/3 at 0.26 cm.
+- The program is at `examples/llm_probe_mass_teacher.py`.
+
+This is the first self-contained gapped task. The robot probes the hidden
+property, estimates it, and acts on the estimate. No person sets the hidden
+variable, and the hidden value is not in the observation.
+
+The student for this task is the next step: script the probe, then train the
+MLP on the post-probe block state and the teacher's final push. The probe makes
+the hidden mass observable before the decision.
+
 ## Constraints
 
 1. Do not give the student the ball's ground truth. Its observation must be

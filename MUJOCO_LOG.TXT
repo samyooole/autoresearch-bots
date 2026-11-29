@@ -1,0 +1,2 @@
+WARNING Sun Nov 29 09:43:48 2026: Nan, Inf or huge value in QVEL at DOF 0. The simulation is unstable. Time = 3.8950.
+
