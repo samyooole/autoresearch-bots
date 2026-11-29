@@ -20,7 +20,12 @@ from ..config import (
     deepseek_model_id,
     load_environment,
 )
-from .prompt import PUSH_SYSTEM_PROMPT, SYSTEM_PROMPT, user_prompt
+from .prompt import (
+    PUSH_MINIMAL_PROMPT,
+    PUSH_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    user_prompt,
+)
 
 PUSH_EPISODES = [
     ("t0", 0.0, 0.06),
@@ -141,6 +146,7 @@ def _run_episodes(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task", choices=("pendulum", "push"), default="pendulum")
+    parser.add_argument("--prompt", choices=("guided", "minimal"), default="guided")
     parser.add_argument("--attempts", type=int, default=2)
     parser.add_argument("--model", default=None)
     parser.add_argument("--run-timeout", type=float, default=120.0)
@@ -153,7 +159,12 @@ def main() -> None:
     load_environment()
     model = arguments.model or deepseek_model_id()
     client = OpenAI(api_key=deepseek_api_key(), base_url=deepseek_base_url())
-    system_prompt = SYSTEM_PROMPT if arguments.task == "pendulum" else PUSH_SYSTEM_PROMPT
+    if arguments.task == "pendulum":
+        system_prompt = SYSTEM_PROMPT
+    elif arguments.prompt == "minimal":
+        system_prompt = PUSH_MINIMAL_PROMPT
+    else:
+        system_prompt = PUSH_SYSTEM_PROMPT
     episodes = PENDULUM_EPISODES if arguments.task == "pendulum" else PUSH_EPISODES
 
     run_id = time.strftime("%Y%m%d-%H%M%S")
@@ -168,6 +179,7 @@ def main() -> None:
 
     print(f"model: {model}")
     print(f"task: {arguments.task}")
+    print(f"prompt: {arguments.prompt}")
     print(f"episodes: {[episode[0] for episode in episodes]}")
     print(f"artifacts: {root}")
 

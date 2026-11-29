@@ -382,9 +382,24 @@ This is the first self-contained gapped task. The robot probes the hidden
 property, estimates it, and acts on the estimate. No person sets the hidden
 variable, and the hidden value is not in the observation.
 
-The student for this task is the next step: script the probe, then train the
-MLP on the post-probe block state and the teacher's final push. The probe makes
-the hidden mass observable before the decision.
+Prompt ablation:
+
+- The guided prompt gives the probe recipe and the gain formula. Its best
+  attempt passed 3/3 at 0.26 cm.
+- The minimal prompt states only that the mass is hidden. It gives no probe
+  recipe. It also passed 3/3, at 0.46 cm on the first attempt.
+- The minimal model wrote a feedback loop: push, measure the block move, update
+  a gain estimate, and repeat. It did not probe the mass explicitly. Feedback
+  handled the hidden value.
+- The minimal program is at `examples/llm_feedback_mass_teacher.py`.
+
+The minimal result is the stronger evidence that the teacher can handle a gap
+without being told the strategy. It chose feedback instead of the suggested
+probe.
+
+The student for this task is the next step: collect decisions from the feedback
+teacher on light and heavy episodes, train the closed-loop push student, and
+evaluate it on held-out light and heavy episodes.
 
 ## Constraints
 

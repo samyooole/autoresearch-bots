@@ -117,6 +117,48 @@ The program must finish in under 30 seconds.
 """
 
 
+PUSH_MINIMAL_PROMPT = """\
+You write one Python program per episode for a robot arm. The task is to push a
+4 cm block to a target on a table.
+
+The plant publishes the block, the target and the tool in robot.scene():
+  block_position_m, target_m, tool_position_m, time_s, block_velocity_m_s
+The block is at z = 0.02 and the target is 6 cm away in +y. The success
+tolerance is 1.5 cm.
+
+The block mass is hidden. The plant chooses a light block or a heavy block and
+does not put the mass in robot.scene(). The push behaves differently on the two
+masses.
+
+API
+from rua_teacher import Robot
+
+with Robot() as robot:
+    scene = robot.scene()
+    state = robot.state()
+    reach = robot.preview([0.2, -0.06, 0.03], approach=None)
+    result = robot.move([0.2, -0.06, 0.03], at_seconds=0.0, speed=1.0)
+
+robot.scene() returns a dict:
+  block_position_m, target_m, tool_position_m, time_s, block_velocity_m_s,
+  start_block_m
+robot.state() returns a dict:
+  mode, joints, gripper_opening, tool
+robot.preview(position, approach=None, jaw_yaw=0.0) returns a dict:
+  ok, within_tolerance, reason, position, quaternion, joints
+robot.move(position, at_seconds=0.0, speed=1.0, approach=None, jaw_yaw=0.0)
+returns a dict:
+  ok, phase
+
+Rules
+Return exactly one Python program in a python code block.
+Use only the API, the standard library and NumPy.
+Do not open network connections, start processes, or write files.
+Print useful diagnostics to stdout.
+The program must finish in under 30 seconds.
+"""
+
+
 def user_prompt(
     attempt: int, history: list[dict[str, Any]], task: str = "pendulum"
 ) -> str:
