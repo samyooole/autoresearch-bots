@@ -11,9 +11,9 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 OUTPUT = REPOSITORY / "artifacts" / "student" / "push_evaluation.jsonl"
 
 EPISODES = [
-    ("h0", 0.015, 0.065),
-    ("h1", -0.015, 0.045),
-    ("h2", 0.025, 0.075),
+    ("h0", 0.015, 0.065, "light"),
+    ("h1", -0.015, 0.045, "heavy"),
+    ("h2", 0.025, 0.075, "light"),
 ]
 
 def _read_json(path: Path) -> dict[str, object] | None:
@@ -26,7 +26,7 @@ def _read_json(path: Path) -> dict[str, object] | None:
 def main() -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text("")
-    for name, block_y, target_y in EPISODES:
+    for name, block_y, target_y, mass in EPISODES:
         episode = REPOSITORY / "artifacts" / "student" / "push_evaluate" / name
         episode.mkdir(parents=True, exist_ok=True)
         environment = os.environ.copy()
@@ -34,7 +34,8 @@ def main() -> None:
             {
                 "BLOCK_START": f"0.2,{block_y},0.02",
                 "TARGET": f"0.2,{target_y},0.02",
-                "DURATION_SECONDS": "12",
+                "DURATION_SECONDS": "40",
+                "HIDDEN_MASS": mass,
             }
         )
         subprocess.run(
@@ -59,6 +60,7 @@ def main() -> None:
             "name": name,
             "block_y": block_y,
             "target_y": target_y,
+            "hidden_mass": mass,
             "success": record.get("success"),
             "target_distance_m": record.get("target_distance_m"),
             "final_block_m": record.get("final_block_m"),
@@ -67,7 +69,8 @@ def main() -> None:
             stream.write(json.dumps(row) + "\n")
         print(
             f"{name}: block_y={block_y} target_y={target_y} "
-            f"success={row['success']} distance={row['target_distance_m']}",
+            f"mass={mass} success={row['success']} "
+            f"distance={row['target_distance_m']}",
             flush=True,
         )
 

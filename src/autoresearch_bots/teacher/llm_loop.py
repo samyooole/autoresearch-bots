@@ -75,7 +75,7 @@ def _run_episodes(
         episode_directory = attempt_directory / f"episode-{index:02d}"
         episode_directory.mkdir(parents=True, exist_ok=True)
         environment = os.environ.copy()
-        environment["DURATION_SECONDS"] = "12"
+        environment["DURATION_SECONDS"] = "40"
         if task == "push":
             command = [
                 str(REPOSITORY_ROOT / "scripts" / "run_push_program.sh"),

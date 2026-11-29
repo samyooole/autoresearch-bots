@@ -12,10 +12,10 @@ OUTPUT = REPOSITORY / "artifacts" / "student" / "push_dataset.jsonl"
 COLLECT = REPOSITORY / "artifacts" / "student" / "push_collect"
 
 EPISODES = [
-    ("d0", 0.0, 0.06),
-    ("d1", 0.03, 0.09),
-    ("d2", 0.02, 0.07),
-    ("d3", -0.02, 0.05),
+    ("d0", 0.0, 0.06, "light"),
+    ("d1", 0.0, 0.06, "heavy"),
+    ("d2", 0.02, 0.07, "light"),
+    ("d3", 0.02, 0.07, "heavy"),
 ]
 
 def _read_json(path: Path) -> dict[str, object] | None:
@@ -30,7 +30,7 @@ def main() -> None:
     COLLECT.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text("")
     rows = 0
-    for name, block_y, target_y in EPISODES:
+    for name, block_y, target_y, mass in EPISODES:
         episode = COLLECT / name
         episode.mkdir(parents=True, exist_ok=True)
         environment = os.environ.copy()
@@ -38,14 +38,15 @@ def main() -> None:
             {
                 "BLOCK_START": f"0.2,{block_y},0.02",
                 "TARGET": f"0.2,{target_y},0.02",
-                "DURATION_SECONDS": "12",
+                "DURATION_SECONDS": "40",
+                "HIDDEN_MASS": mass,
             }
         )
         subprocess.run(
             [
                 str(REPOSITORY / "scripts" / "run_push_program.sh"),
                 "--program",
-                str(REPOSITORY / "examples" / "llm_push_multiepisode.py"),
+                str(REPOSITORY / "examples" / "llm_feedback_mass_teacher.py"),
                 "--episode-directory",
                 str(episode),
             ],

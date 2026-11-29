@@ -397,9 +397,22 @@ The minimal result is the stronger evidence that the teacher can handle a gap
 without being told the strategy. It chose feedback instead of the suggested
 probe.
 
-The student for this task is the next step: collect decisions from the feedback
-teacher on light and heavy episodes, train the closed-loop push student, and
-evaluate it on held-out light and heavy episodes.
+Gapped student:
+
+- The feedback teacher collected four light and heavy episodes at 0.45 cm to
+  0.56 cm, giving 92 decisions.
+- The student trained on 12 push decisions. On fixed held-out episodes the
+  heavy block passed at 0.53 cm. The light block failed at 2.2 cm and 4.0 cm.
+- The light block is more responsive. The learned push plus the fallback
+  oscillates on it. The teacher's feedback loop handles it; the small student
+  does not.
+- The episode limit was raised to 40 s. The light failures are policy, not the
+  lease or the plant.
+
+The next fix is to give the student the probe outcome as a feature. The student
+currently sees only the block, target and tool. A scripted tap followed by the
+measured block displacement would make the hidden mass observable before the
+push, and the MLP could choose the push for the measured response.
 
 ## Constraints
 
