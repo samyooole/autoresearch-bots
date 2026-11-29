@@ -157,6 +157,31 @@ Known limits of this skeleton:
 To find a reachable target, run `./scripts/probe.sh`. It starts the station and
 plant, then prints a reachability grid for previews. No motion occurs.
 
+## Framework and CLI
+
+The framework is a task registry plus a small `autoresearch` command.
+
+```sh
+uv run autoresearch tasks
+uv run autoresearch search push --prompt minimal --attempts 2
+uv run autoresearch episode push --program examples/push_teacher.py --episode t0
+```
+
+The task contract is in `src/autoresearch_bots/framework/task.py`. A task has a
+name, a kind, a description, a system prompt, an optional minimal prompt, a fixed
+episode set, a `run_episode` function and a distance function. The registry has
+the pendulum and the hidden-mass push.
+
+The search evaluates every attempt on the task's three episodes. It passes the
+program, the per-episode results and the program logs into the next attempt. It
+saves the best program, the result and the full history under
+`artifacts/search/<task>/<run>/`. The framework has a CPU-only test with a fake
+task and a fake model, so the loop is tested without MuJoCo or the model API.
+
+One minimal-prompt push search through the CLI scored 2/3 at 1.30 cm on the first
+attempt. The second attempt is the experiment: it sees the failing episode and
+can change the program.
+
 ## Student pipeline
 
 The teacher writes `observation.json` at its first decision: the camera
@@ -442,6 +467,7 @@ autoresearch-bots/
     config.py                    Paths, defaults and .env loading
     sim/                         MuJoCo environments, pendulum and push plants
     sim/_rua_fixture/            Vendored RUA MuJoCo fixture
+    framework/                   Task registry, teacher search and CLI
     perception/                  Red-ball detection and plane projection
     scorer/                      Frozen metrics: pendulum contact and push distance
     student/                     Pendulum and push features, training and policies
