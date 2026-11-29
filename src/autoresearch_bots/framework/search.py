@@ -100,10 +100,10 @@ def search(
     best: dict[str, Any] | None = None
 
     if verbose:
-        print(f"task: {task.name}")
-        print(f"prompt: {prompt}")
-        print(f"episodes: {[episode.name for episode in task.episodes]}")
-        print(f"artifacts: {root}")
+        print(f"task: {task.name}", flush=True)
+        print(f"prompt: {prompt}", flush=True)
+        print(f"episodes: {[episode.name for episode in task.episodes]}", flush=True)
+        print(f"artifacts: {root}", flush=True)
 
     for attempt in range(attempts):
         messages = [
@@ -119,6 +119,7 @@ def search(
                 break
             if verbose:
                 print(f"attempt {attempt}: empty response, retry {retry + 1}", flush=True)
+        print(f"attempt {attempt}: program ready", flush=True)
         attempt_directory = root / f"attempt-{attempt:02d}"
         attempt_directory.mkdir(parents=True, exist_ok=True)
         program_path = attempt_directory / "program.py"

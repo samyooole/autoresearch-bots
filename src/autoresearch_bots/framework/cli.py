@@ -54,11 +54,12 @@ def search(
         attempts=attempts,
         max_tokens=max_tokens,
     )
-    print(f"best attempt: {result.best_attempt}")
+    print(f"best attempt: {result.best_attempt}", flush=True)
     print(f"best success: {result.best_result.get('success_count')}"
-          f"/{result.best_result.get('episodes')}")
-    print(f"best mean distance: {result.best_result.get('mean_distance_m')}")
-    print(f"artifacts: {result.root}")
+          f"/{result.best_result.get('episodes')}", flush=True)
+    print(f"best mean distance: {result.best_result.get('mean_distance_m')}",
+          flush=True)
+    print(f"artifacts: {result.root}", flush=True)
 
 
 @app.command

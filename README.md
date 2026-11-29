@@ -178,9 +178,12 @@ saves the best program, the result and the full history under
 `artifacts/search/<task>/<run>/`. The framework has a CPU-only test with a fake
 task and a fake model, so the loop is tested without MuJoCo or the model API.
 
-One minimal-prompt push search through the CLI scored 2/3 at 1.30 cm on the first
-attempt. The second attempt is the experiment: it sees the failing episode and
-can change the program.
+A two-attempt minimal-prompt push search through the CLI passed 3/3 on the fixed
+light and heavy episodes both times. Attempt 0 had a 1.29 cm mean distance.
+Attempt 1 saw the per-episode results and the program logs, and reached 0.33 cm.
+
+Each episode runs in its own process group. A timeout kills the station and
+plant with the runner, so a hung simulation cannot hold the search.
 
 ## Student pipeline
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -55,23 +56,21 @@ def _script_runner(script: str, duration_seconds: float) -> RunEpisode:
         environment = os.environ.copy()
         environment.update(episode.environment)
         environment["DURATION_SECONDS"] = str(duration_seconds)
+        process = subprocess.Popen(
+            command,
+            cwd=REPOSITORY_ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
         try:
-            completed = subprocess.run(
-                command,
-                cwd=REPOSITORY_ROOT,
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
-                check=False,
-            )
-            (directory / "run.log").write_text(
-                completed.stdout + "\n" + completed.stderr
-            )
-        except subprocess.TimeoutExpired as error:
-            (directory / "run.log").write_text(
-                (error.stdout or "") + "\n" + (error.stderr or "")
-            )
+            output = process.communicate(timeout=timeout_s)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            output = process.communicate()[0]
+        (directory / "run.log").write_text(output or "")
         try:
             return json.loads((directory / "episode.json").read_text())
         except (FileNotFoundError, json.JSONDecodeError):
