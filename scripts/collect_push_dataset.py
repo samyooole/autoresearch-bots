@@ -12,16 +12,11 @@ OUTPUT = REPOSITORY / "artifacts" / "student" / "push_dataset.jsonl"
 COLLECT = REPOSITORY / "artifacts" / "student" / "push_collect"
 
 EPISODES = [
-    ("d0", -0.03, 0.03),
-    ("d1", 0.0, 0.06),
-    ("d2", 0.03, 0.09),
-    ("d3", 0.04, -0.01),
-    ("d4", -0.02, 0.05),
-    ("d5", 0.02, 0.07),
-    ("d6", -0.04, 0.02),
-    ("d7", 0.01, 0.08),
+    ("d0", 0.0, 0.06),
+    ("d1", 0.03, 0.09),
+    ("d2", 0.02, 0.07),
+    ("d3", -0.02, 0.05),
 ]
-
 
 def _read_json(path: Path) -> dict[str, object] | None:
     try:
@@ -50,7 +45,7 @@ def main() -> None:
             [
                 str(REPOSITORY / "scripts" / "run_push_program.sh"),
                 "--program",
-                str(REPOSITORY / "examples" / "llm_push_baseline.py"),
+                str(REPOSITORY / "examples" / "llm_push_multiepisode.py"),
                 "--episode-directory",
                 str(episode),
             ],

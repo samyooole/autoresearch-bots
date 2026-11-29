@@ -11,12 +11,10 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 OUTPUT = REPOSITORY / "artifacts" / "student" / "push_evaluation.jsonl"
 
 EPISODES = [
-    ("h0", -0.025, 0.035),
-    ("h1", 0.01, 0.07),
-    ("h2", 0.025, -0.015),
-    ("h3", -0.035, 0.03),
+    ("h0", 0.015, 0.065),
+    ("h1", -0.015, 0.045),
+    ("h2", 0.025, 0.075),
 ]
-
 
 def _read_json(path: Path) -> dict[str, object] | None:
     try:

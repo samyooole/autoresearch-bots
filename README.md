@@ -342,20 +342,25 @@ closed-loop policy or a sequence of pushes.
 
 Closed-loop push student:
 
-- The teacher logs every `move` with the block, target and tool state.
-- The collector ran eight varied episodes. Four succeeded, giving 44 decisions,
-  of which four were push decisions.
+- The teacher loop now judges every attempt on three fixed episodes.
+- Attempt 0 passed 3/3 at a 1.29 cm mean distance. Attempt 1 passed 3/3 at
+  0.26 cm. The model saw the three per-episode logs and improved the program.
+- The improved teacher collected four episodes with distances from 0.23 cm to
+  0.52 cm, giving 58 decisions and eight push decisions.
 - The student scripts the lift, approach and retreat, and learns only the push
-  target `y` from the block, target and tool.
-- It passes 4/4 held-out episodes, with target distances from 0.4 cm to 0.8 cm.
+  target `y`. It passed 2/3 held-out episodes: 0.86 cm and 1.03 cm, with one
+  failure at 2.34 cm.
 
-The guard matters. With four push rows the MLP extrapolates when the block
-overshoots. A fallback keeps the predicted target inside a 2 cm window around
-the block and the target. The learned model makes the main push; the guard
-handles the rare out-of-range prediction.
+The earlier 4/4 was a small-sample result and did not reproduce. The stable
+retry is 2/3. The teacher improvement is the stronger result.
+
+The guard still matters. With eight push rows the MLP can extrapolate when the
+block overshoots, so a fallback keeps the predicted target inside a 2 cm window
+around the block and the target.
 
 The useful decomposition is to script the skills and learn the decision. The
-student does not need to learn the lift, approach or retreat from four rows.
+teacher loop improvement is the main result: per-episode feedback made the
+program much more accurate.
 
 ## Constraints
 

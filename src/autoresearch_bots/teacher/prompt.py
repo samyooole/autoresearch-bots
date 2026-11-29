@@ -123,39 +123,43 @@ def user_prompt(
     lines.append("Previous attempts:")
     for item in history:
         result = item["result"]
-        if task == "push":
-            lines.append(
-                f"- attempt {item['attempt']}: success={result.get('success')}, "
-                f"target_distance_m={result.get('target_distance_m')}, "
-                f"final_block_m={result.get('final_block_m')}"
-            )
-        else:
-            lines.append(
-                f"- attempt {item['attempt']}: release_angle="
-                f"{item.get('release_angle')}, release_delay="
-                f"{item.get('release_delay')}, success={result.get('success')}, "
-                f"min_contact_distance_m={result.get('min_contact_distance_m')}, "
-                f"ball_in_window={result.get('ball_in_window')}"
-            )
+        lines.append(
+            f"- attempt {item['attempt']}: "
+            f"{result.get('success_count')}/{result.get('episodes')} episodes "
+            f"succeeded, mean_distance_m={result.get('mean_distance_m')}"
+        )
+        for episode in result.get("results", []):
+            if task == "push":
+                lines.append(
+                    f"  {episode['name']}: success={episode['success']}, "
+                    f"target_distance_m={episode.get('target_distance_m')}"
+                )
+            else:
+                lines.append(
+                    f"  {episode['name']}: success={episode['success']}, "
+                    f"min_contact_distance_m={episode.get('min_contact_distance_m')}"
+                )
         lines.append("  program:")
         lines.append("  ```python")
         lines.extend(f"  {line}" for line in item["program"].splitlines())
         lines.append("  ```")
-        log = item.get("program_log")
+        log = result.get("program_log")
         if log:
             lines.append("  program log:")
             lines.append("  ```")
-            lines.extend(f"  {line}" for line in log.splitlines()[-40:])
+            lines.extend(f"  {line}" for line in log.splitlines()[-60:])
             lines.append("  ```")
     if task == "push":
         lines.append(
-            "Read the block and target from robot.scene(). Adjust the approach, "
-            "the push distance and the speed. Return one complete program."
+            "Make one program that works on all three episodes. Read the block "
+            "and target from robot.scene(). Adjust the approach, the push "
+            "distance and the speed. Return one complete program."
         )
     else:
         lines.append(
-            "Improve the target and the timing. Read the window from the ball state. "
-            "If a move failed, read the log and try another point in the band, another "
-            "approach, or a pre-position move. Return one complete program."
+            "Make one program that works on all three episodes. Improve the target "
+            "and the timing. Read the window from the ball state. If a move failed, "
+            "read the log and try another point in the band, another approach, or a "
+            "pre-position move. Return one complete program."
         )
     return "\n".join(lines)

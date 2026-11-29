@@ -57,6 +57,7 @@ def main() -> None:
     parser.add_argument("--block-start", default="0.2,0,0.02")
     parser.add_argument("--target", default=",".join(map(str, PUSH_TARGET_M)))
     parser.add_argument("--tolerance", type=float, default=PUSH_TOLERANCE_M)
+    parser.add_argument("--record-frames", action="store_true")
     arguments = parser.parse_args()
 
     random.seed(arguments.seed)
@@ -113,6 +114,11 @@ def main() -> None:
         )
     )
 
+    frame_directory = arguments.episode_directory / "frames"
+    if arguments.record_frames:
+        frame_directory.mkdir(parents=True, exist_ok=True)
+    frame_index = 0
+    next_frame_time = 0.0
     renderer: mujoco.Renderer | None = None
 
     def render(camera: str) -> bytes:
@@ -153,6 +159,17 @@ def main() -> None:
         )
     }
 
+    def record_frames() -> None:
+        nonlocal frame_index, next_frame_time
+        if not arguments.record_frames:
+            return
+        if float(data.time) < next_frame_time:
+            return
+        next_frame_time = float(data.time) + 0.2
+        image = render("overview")
+        (frame_directory / f"overview-{frame_index:05d}.jpg").write_bytes(image)
+        frame_index += 1
+
     def after_step() -> None:
         block_position = _vector(data.qpos[block_qpos : block_qpos + 3])
         block_velocity = _vector(data.qvel[block_qvel : block_qvel + 3])
@@ -171,6 +188,7 @@ def main() -> None:
             },
         )
         cameras.serve_pending()
+        record_frames()
 
     reason = "duration"
     completed = True
